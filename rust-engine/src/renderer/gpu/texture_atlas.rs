@@ -33,7 +33,7 @@ pub struct TextureAtlas {
     pub flying_sword_uv: UvRect,
     pub particle_uvs: [UvRect; 9],
     pub building_uvs: Vec<Vec<UvRect>>,
-    pub unit_uvs: Vec<Vec<Vec<UvRect>>>, // [unit_type 0..10][color 0..9][frame 0..8]
+    pub unit_uvs: Vec<Vec<Vec<UvRect>>>, // [unit_type 0..10][color 0..9][frame 0..13]
 }
 
 impl TextureAtlas {
@@ -212,7 +212,7 @@ impl TextureAtlas {
         cur_y += row_h + 8.0;
         row_h = 0.0;
 
-        // 7. Quân lính (11 unit types x 9 colors x 8 animation frames)
+        // 7. Quân lính (10 unit types x 9 colors x 13 animation frames)
         // Lưu ý: Chỉ cần lưu hướng facing_right = true (facing_idx = 1)
         // Hướng facing_left sẽ được lật UV tự động khi nạp SpriteBatch
         let mut unit_uvs = Vec::with_capacity(cache.unit_sprites.len());
@@ -220,7 +220,7 @@ impl TextureAtlas {
             let mut color_variants = Vec::with_capacity(NUM_COLOR_VARIANTS);
             for c_idx in 0..cache.unit_sprites[u_type_idx].len() {
                 let facing_idx = 1; // Luôn dùng facing_right
-                let mut frame_variants = Vec::with_capacity(8);
+                let mut frame_variants = Vec::with_capacity(13);
 
                 for f_idx in 0..cache.unit_sprites[u_type_idx][c_idx][facing_idx].len() {
                     let sprite = &cache.unit_sprites[u_type_idx][c_idx][facing_idx][f_idx];

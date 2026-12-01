@@ -245,6 +245,8 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
             cur_speed *= 1.2;
         }
 
+        let mut next_anim_state = UnitAnimState::Idle;
+
         match unit.order {
             UnitOrder::Idle => {
                 if unit.unit_type != UnitType::Engineer {
@@ -283,6 +285,8 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                         unit.y += (dy / dist) * move_dist;
                         unit.walk_cycle += dt * 10.0;
                         unit.facing_right = dx >= 0.0;
+                        next_anim_state = UnitAnimState::Moving;
+                        unit.attack_anim_timer = 0.0;
                     } else {
                         unit.order = UnitOrder::Idle;
                     }
@@ -298,6 +302,8 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                     unit.y += (dy / dist) * move_dist;
                     unit.walk_cycle += dt * 10.0;
                     unit.facing_right = dx >= 0.0;
+                    next_anim_state = UnitAnimState::Moving;
+                    unit.attack_anim_timer = 0.0;
                 } else {
                     unit.order = UnitOrder::Idle;
                 }
@@ -321,6 +327,8 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                 unit.y += (dy / dist) * move_dist;
                                 unit.walk_cycle += dt * 10.0;
                                 unit.facing_right = dx >= 0.0;
+                                next_anim_state = UnitAnimState::Moving;
+                                unit.attack_anim_timer = 0.0;
                             } else {
                                 unit.order = UnitOrder::Harvest {
                                     target_mineral_id,
@@ -345,6 +353,8 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                         }
                     }
                     HarvestPhase::Mining(mut t) => {
+                        next_anim_state = UnitAnimState::Working;
+                        unit.attack_anim_timer = 0.0;
                         let has_drill = has_drills[u_team_idx];
                         let mining_duration = if has_drill {
                             engine.config.economy.worker_mining_time_upgraded
@@ -398,6 +408,8 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                 unit.y += (dy / dist) * move_dist;
                                 unit.walk_cycle += dt * 10.0;
                                 unit.facing_right = dx >= 0.0;
+                                next_anim_state = UnitAnimState::Moving;
+                                unit.attack_anim_timer = 0.0;
                             } else {
                                 // Giao hàng thành công!
                                 let carried = unit.carried_minerals;
@@ -429,6 +441,12 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                             unit.y += (dy / dist) * move_dist;
                             unit.walk_cycle += dt * 10.0;
                             unit.facing_right = dx >= 0.0;
+                            next_anim_state = UnitAnimState::Moving;
+                            unit.attack_anim_timer = 0.0;
+                        } else {
+                            unit.facing_right = dx >= 0.0;
+                            next_anim_state = UnitAnimState::Working;
+                            unit.attack_anim_timer = 0.0;
                         }
                         true
                     } else {
@@ -481,6 +499,8 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                         unit.x += (dx / dist) * move_dist;
                         unit.y += (dy / dist) * move_dist;
                         unit.walk_cycle += dt * 10.0;
+                        next_anim_state = UnitAnimState::Moving;
+                        unit.attack_anim_timer = 0.0;
                         if unit.unit_type == UnitType::LaserMarksman {
                             unit.last_attack_pos = None;
                         }
@@ -681,6 +701,9 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                 }
                             }
                         }
+                        if unit.attack_anim_timer > 0.0 {
+                            next_anim_state = UnitAnimState::Attacking;
+                        }
                     }
                 } else {
                     // Mục tiêu đã bị hạ gục! Nếu là đơn vị chiến đấu, tiếp tục AttackMove về căn cứ thù địch gần nhất
@@ -713,6 +736,11 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                 }
             }
         }
+
+        if next_anim_state != UnitAnimState::Attacking {
+            unit.attack_anim_timer = 0.0;
+        }
+        unit.anim_state = next_anim_state;
     }
 
     // Giao khoáng sản vào kinh tế từng team

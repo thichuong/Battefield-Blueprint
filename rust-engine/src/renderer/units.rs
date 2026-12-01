@@ -1,4 +1,4 @@
-use crate::components::{HarvestPhase, Team, Unit, UnitOrder, UnitType};
+use crate::components::{Team, Unit, UnitAnimState, UnitType};
 use crate::renderer::get_team_color;
 use crate::renderer::gpu_cache::get_color_index;
 use crate::GameEngine;
@@ -62,57 +62,31 @@ pub fn render_units(engine: &mut GameEngine) {
         }
 
         // Kiểm tra xem thợ có đang làm việc (khai thác mỏ hoặc xây dựng)
-        let is_welding = match u.order {
-            UnitOrder::Harvest {
-                phase: HarvestPhase::Mining(_),
-                ..
-            } => true,
-            UnitOrder::Build { target_building_id } => {
-                if let Some(b) = engine.get_building_by_id(target_building_id) {
-                    let dx = b.x - u.x;
-                    let dy = b.y - u.y;
-                    let dist_sq = dx * dx + dy * dy;
-                    let max_reach = b.width.max(b.height) * 0.5 + 45.0;
-                    dist_sq <= max_reach * max_reach && b.build_progress < 1.0
-                } else {
-                    false
-                }
-            }
-            _ => false,
-        };
+        let is_welding =
+            u.unit_type == UnitType::Engineer && u.anim_state == UnitAnimState::Working;
 
         // 2. Render lính từ GPU Texture Atlas
         let mut rendered_from_cache = false;
         // Riêng Engineer khi đang hàn/khai quặng cần hiệu ứng tia lửa động theo thời gian thực (game_time)
-        let can_use_cache = !(u.unit_type == UnitType::Engineer && is_welding);
+        let can_use_cache = !is_welding;
 
         if can_use_cache {
             if let Some(ref cache) = engine.gpu_cache {
                 let ut_idx = u.unit_type as usize;
                 if ut_idx < cache.unit_sprites.len() {
                     let facing_idx = if u.facing_right { 1 } else { 0 };
-                    let is_moving = !is_welding
-                        && matches!(
-                            u.order,
-                            UnitOrder::MoveTo { .. }
-                                | UnitOrder::AttackMove { .. }
-                                | UnitOrder::Harvest {
-                                    phase: HarvestPhase::MovingToNode
-                                        | HarvestPhase::ReturningToBase,
-                                    ..
-                                }
-                                | UnitOrder::Build { .. }
-                        );
+                    let is_moving = u.anim_state == UnitAnimState::Moving;
 
-                    let frame_idx = if u.attack_anim_timer > 0.0 {
-                        let p = (1.0 - u.attack_anim_timer).clamp(0.0, 1.0);
-                        ((p * 3.99) as usize).min(3)
-                    } else if is_moving {
-                        let norm = (u.walk_cycle / std::f32::consts::TAU).fract();
-                        let f = (norm * 7.99) as usize;
-                        f.clamp(0, 7)
-                    } else {
-                        0
+                    let frame_idx = match u.anim_state {
+                        UnitAnimState::Attacking => {
+                            let p = (1.0 - u.attack_anim_timer).clamp(0.0, 1.0);
+                            9 + ((p * 3.99) as usize).min(3)
+                        }
+                        UnitAnimState::Moving => {
+                            let norm = (u.walk_cycle / std::f32::consts::TAU).fract();
+                            1 + ((norm * 7.99) as usize).clamp(0, 7)
+                        }
+                        UnitAnimState::Idle | UnitAnimState::Working => 0,
                     };
 
                     let sprite_canvas =
@@ -250,18 +224,12 @@ pub fn draw_procedural_stickman_direct(
     ctx.set_line_width(2.0);
 
     let flip = if u.facing_right { 1.0 } else { -1.0 };
-    let is_moving = !is_welding
-        && matches!(
-            u.order,
-            UnitOrder::MoveTo { .. }
-                | UnitOrder::AttackMove { .. }
-                | UnitOrder::Harvest {
-                    phase: HarvestPhase::MovingToNode | HarvestPhase::ReturningToBase,
-                    ..
-                }
-                | UnitOrder::Build { .. }
-        );
-    let anim = u.attack_anim_timer as f64; // 1.0 -> 0.0
+    let is_moving = u.anim_state == UnitAnimState::Moving;
+    let anim = if u.anim_state == UnitAnimState::Attacking {
+        u.attack_anim_timer as f64 // 1.0 -> 0.0
+    } else {
+        0.0
+    };
 
     // Riêng AcidBaneling là dạng bọ côn trùng đặc thù
     if u.unit_type == UnitType::AcidBaneling {
@@ -388,11 +356,22 @@ pub fn draw_procedural_stickman_direct(
     ctx.line_to(chest_x, chest_y);
     ctx.stroke();
 
-    // 3. ĐẦU NGƯỜI QUE: Vòng tròn đơn giản, hoàn toàn bỏ bóng ở đầu
+    // 3. ĐẦU NGƯỜI QUE & VISOR CHIẾN THUẬT
+    ctx.set_fill_style_str("rgba(8, 12, 20, 0.75)");
     ctx.set_line_width(1.8 * scale);
     ctx.begin_path();
     let _ = ctx.arc(head_x, head_y, 4.5 * scale, 0.0, std::f64::consts::PI * 2.0);
+    ctx.fill();
     ctx.stroke();
+
+    // Visor mắt phát sáng nhẹ theo hướng nhìn
+    ctx.set_stroke_style_str("#ffffff");
+    ctx.set_line_width(1.3 * scale);
+    ctx.begin_path();
+    ctx.move_to(head_x + 1.0 * flip * scale, head_y - 0.8 * scale);
+    ctx.line_to(head_x + 3.8 * flip * scale, head_y - 0.8 * scale);
+    ctx.stroke();
+    ctx.set_stroke_style_str(color);
 
     // 4. VŨ KHÍ CẦM TAY CHI TIẾT & TƯ THẾ (Pose)
     let shoulder_x = chest_x;

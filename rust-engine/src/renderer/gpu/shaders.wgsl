@@ -132,14 +132,28 @@ fn fs_grid(in: GridVertexOutput) -> @location(0) vec4<f32> {
 
         color = mix(color, line_color_small, s_factor * 0.4);
         color = mix(color, line_color_large, l_factor * 0.7);
+
+        // Dấu chữ thập tọa độ (+) tại các giao điểm lưới chính 500px
+        let grid_major = 500.0;
+        let mod_m = abs((wp - round(wp / grid_major) * grid_major));
+        let cross_arm = 10.0;
+        let cross_thick = max(d.x, d.y) * 1.15;
+        let is_cross_h = mod_m.y < cross_thick && mod_m.x < cross_arm;
+        let is_cross_v = mod_m.x < cross_thick && mod_m.y < cross_arm;
+        if (is_cross_h || is_cross_v) {
+            color = mix(color, vec4<f32>(0.22, 0.74, 0.97, 0.65), 0.75);
+        }
     }
 
-    // Vẽ đường viền map 4800x4800
+    // Vẽ đường viền map 4800x4800 với hiệu ứng phát sáng Neon
     let border_dist_x = min(wp.x, map_w - wp.x);
     let border_dist_y = min(wp.y, map_h - wp.y);
     let border_dist = min(border_dist_x, border_dist_y);
     if (border_dist < 4.0) {
-        color = vec4<f32>(0.008, 0.518, 0.78, 0.85); // #0284c7
+        color = vec4<f32>(0.05, 0.75, 0.98, 0.95);
+    } else if (border_dist < 32.0) {
+        let glow = (1.0 - (border_dist - 4.0) / 28.0);
+        color = mix(color, vec4<f32>(0.0, 0.65, 0.95, 1.0), glow * glow * 0.28);
     }
 
     return color;
@@ -196,10 +210,12 @@ fn fs_fog(in: FogVertexOutput) -> @location(0) vec4<f32> {
         // Hoàn toàn chưa mở -> Che đen tối Blueprint
         return vec4<f32>(fog_dark, 0.94);
     } else {
-        // Hòa trộn mượt giữa Hidden, Explored (0.5), và Visible (1.0)
-        let alpha = mix(0.94, 0.45, clamp(fog_sample * 2.0, 0.0, 1.0));
+        // Hòa trộn mượt giữa Hidden, Explored (0.5), và Visible (1.0) + viền radar nhẹ
+        let alpha = mix(0.94, 0.44, clamp(fog_sample * 2.0, 0.0, 1.0));
         let final_alpha = mix(alpha, 0.0, clamp((fog_sample - 0.5) * 2.0, 0.0, 1.0));
-        return vec4<f32>(fog_dark, final_alpha);
+        let edge_band = smoothstep(0.55, 0.78, fog_sample) * (1.0 - smoothstep(0.78, 0.98, fog_sample));
+        let tint_color = mix(fog_dark, vec3<f32>(0.04, 0.22, 0.36), edge_band * 0.65);
+        return vec4<f32>(tint_color, final_alpha);
     }
 }
 

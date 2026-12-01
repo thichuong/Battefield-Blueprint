@@ -1067,3 +1067,73 @@ fn test_unit_death_and_acid_baneling_spawn_particles_and_reset_clears() {
     engine.reset_game();
     assert!(engine.particles.is_empty());
 }
+
+#[test]
+fn test_unit_anim_state_never_attacks_while_moving() {
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    let cfg = engine.config.clone();
+
+    // Giữ 2 Command Center ở xa để game không kết thúc (game_over = false)
+    engine.buildings.push(cfg.create_building(
+        100,
+        Team::Player,
+        BuildingType::CommandCenter,
+        50.0,
+        50.0,
+        true,
+    ));
+    engine.buildings.push(cfg.create_building(
+        101,
+        Team::Enemy,
+        BuildingType::CommandCenter,
+        4700.0,
+        4700.0,
+        true,
+    ));
+
+    let mut attacker = cfg.create_unit(1, Team::Player, UnitType::Rifleman, 200.0, 200.0);
+    attacker.order = UnitOrder::AttackTarget {
+        target_id: 2,
+        is_building: false,
+    };
+    let enemy = cfg.create_unit(2, Team::Enemy, UnitType::Rifleman, 280.0, 200.0);
+    engine.units.push(attacker);
+    engine.units.push(enemy);
+
+    // 1. Trong tầm bắn: lính chuyển sang Attacking và bật attack_anim_timer
+    step(&mut engine, 0.05);
+    assert_eq!(engine.units[0].anim_state, UnitAnimState::Attacking);
+    assert!(engine.units[0].attack_anim_timer > 0.0);
+
+    // 2. Ra lệnh MoveTo khi đang Attacking: lập tức chuyển sang Moving và reset attack_anim_timer = 0.0
+    engine.units[0].order = UnitOrder::MoveTo {
+        x: 600.0,
+        y: 200.0,
+    };
+    step(&mut engine, 0.05);
+    assert_eq!(engine.units[0].anim_state, UnitAnimState::Moving);
+    assert_eq!(engine.units[0].attack_anim_timer, 0.0);
+
+    // 3. Đuổi mục tiêu ngoài tầm bắn (AttackTarget): anim_state phải là Moving, không phải Idle hay Attacking
+    engine.units[0].order = UnitOrder::AttackTarget {
+        target_id: 2,
+        is_building: false,
+    };
+    engine.units[1].x = 900.0;
+    step(&mut engine, 0.05);
+    assert_eq!(engine.units[0].anim_state, UnitAnimState::Moving);
+    assert_eq!(engine.units[0].attack_anim_timer, 0.0);
+
+    // 4. Engineer đang khai thác mỏ (Mining): anim_state phải là Working
+    let mut worker = cfg.create_unit(3, Team::Player, UnitType::Engineer, 100.0, 100.0);
+    worker.order = UnitOrder::Harvest {
+        target_mineral_id: 99,
+        phase: HarvestPhase::Mining(0.1),
+    };
+    engine.units.push(worker);
+    step(&mut engine, 0.05);
+    assert_eq!(engine.units[2].anim_state, UnitAnimState::Working);
+    assert_eq!(engine.units[2].attack_anim_timer, 0.0);
+}

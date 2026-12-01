@@ -232,6 +232,7 @@ impl GameConfig {
             last_attack_pos: None,
             percent_max_hp_dps: cfg.percent_max_hp_dps,
             hit_flash_timer: 0.0,
+            anim_state: crate::components::UnitAnimState::Idle,
         }
     }
 

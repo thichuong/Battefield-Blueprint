@@ -7,7 +7,7 @@ use bytemuck::{Pod, Zeroable};
 use web_sys::HtmlCanvasElement;
 use wgpu::util::DeviceExt;
 
-use crate::components::{HarvestPhase, Team, UnitOrder, UnitType};
+use crate::components::{HarvestPhase, Team, UnitAnimState, UnitOrder, UnitType};
 use crate::renderer::gpu_cache::{get_color_index, GpuCacheManager};
 use crate::GameEngine;
 
@@ -555,13 +555,23 @@ impl WgpuRenderer {
 
             let is_selected = engine.selected_unit_set.contains(&u.id);
             if is_selected {
-                // Vòng tròn chọn dưới chân
+                // Vòng tròn chọn chiến thuật kép dưới chân
+                let pulse = 0.85 + 0.15 * (engine.game_time * 5.0).sin();
                 self.sprite_batch.push_circle_stroke(
                     [dx, dy + 4.0],
-                    14.0,
-                    7.0,
-                    1.5,
-                    [1.0, 1.0, 1.0, 0.9],
+                    15.0,
+                    7.5,
+                    1.6,
+                    [0.22, 0.85, 1.0, 0.92 * pulse],
+                    20,
+                    white_uv,
+                );
+                self.sprite_batch.push_circle_stroke(
+                    [dx, dy + 4.0],
+                    11.5,
+                    5.8,
+                    1.0,
+                    [1.0, 1.0, 1.0, 0.55 * pulse],
                     16,
                     white_uv,
                 );
@@ -572,25 +582,16 @@ impl WgpuRenderer {
                 let is_hit_flash = u.hit_flash_timer > 0.0;
                 let color_idx = get_color_index(u.team, is_hit_flash);
 
-                let is_moving = matches!(
-                    u.order,
-                    UnitOrder::MoveTo { .. }
-                        | UnitOrder::AttackMove { .. }
-                        | UnitOrder::Harvest {
-                            phase: HarvestPhase::MovingToNode | HarvestPhase::ReturningToBase,
-                            ..
-                        }
-                        | UnitOrder::Build { .. }
-                );
-
-                let frame_idx = if u.attack_anim_timer > 0.0 {
-                    let p = (1.0 - u.attack_anim_timer).clamp(0.0, 1.0);
-                    ((p * 3.99) as usize).min(3)
-                } else if is_moving {
-                    let norm = (u.walk_cycle / std::f32::consts::TAU).fract();
-                    ((norm * 7.99) as usize).clamp(0, 7)
-                } else {
-                    0
+                let frame_idx = match u.anim_state {
+                    UnitAnimState::Attacking => {
+                        let p = (1.0 - u.attack_anim_timer).clamp(0.0, 1.0);
+                        9 + ((p * 3.99) as usize).min(3)
+                    }
+                    UnitAnimState::Moving => {
+                        let norm = (u.walk_cycle / std::f32::consts::TAU).fract();
+                        1 + ((norm * 7.99) as usize).clamp(0, 7)
+                    }
+                    UnitAnimState::Idle | UnitAnimState::Working => 0,
                 };
 
                 let uv = &self.atlas.unit_uvs[ut_idx][color_idx][frame_idx];
@@ -792,6 +793,65 @@ impl WgpuRenderer {
                             self.atlas.particle_uvs[0].max,
                             [1.0, 1.0, 1.0, 0.95],
                             0.0,
+                        );
+                    }
+                }
+
+                // 3. Engineer: Tia lửa hàn động khi đang khai thác/xây dựng trên WebGPU
+                if u.unit_type == UnitType::Engineer && u.anim_state == UnitAnimState::Working {
+                    let flip = if u.facing_right { 1.0 } else { -1.0 };
+                    let nozzle_x = dx + 16.0 * flip;
+                    let nozzle_y = dy - 12.0;
+                    let seed = (engine.game_time * 25.0).floor();
+                    for i in 0..4 {
+                        let ang = ((seed * 1.7 + (i as f32) * 1.6).sin() * 1.2) - 0.2;
+                        let len = 5.0 + ((seed * 2.3 + (i as f32)).cos().abs() * 6.0);
+                        let sp_x = nozzle_x + ang.cos() * len * flip;
+                        let sp_y = nozzle_y + ang.sin() * len;
+                        self.sprite_batch.push_line(
+                            [nozzle_x, nozzle_y],
+                            [sp_x, sp_y],
+                            1.3,
+                            [1.0, 0.95, 0.55, 0.95],
+                            white_uv,
+                        );
+                    }
+                    self.sprite_batch.push(
+                        [nozzle_x, nozzle_y],
+                        [6.0, 6.0],
+                        self.atlas.particle_uvs[2].min,
+                        self.atlas.particle_uvs[2].max,
+                        [1.0, 0.9, 0.4, 0.95],
+                        0.0,
+                    );
+                }
+
+                // 4. ShockTrooper & BehemothTitan: Hiệu ứng vệt chém / sóng chấn động khi ra đòn
+                if u.anim_state == UnitAnimState::Attacking && u.attack_anim_timer > 0.65 {
+                    let flip = if u.facing_right { 1.0 } else { -1.0 };
+                    let p = ((u.attack_anim_timer - 0.65) / 0.35).clamp(0.0, 1.0);
+                    if u.unit_type == UnitType::ShockTrooper {
+                        let color_idx = get_color_index(u.team, false);
+                        let slash_col = PLAYER_LASER_COLORS[color_idx.min(7)];
+                        let arc_x = dx + 14.0 * flip;
+                        let arc_y = dy - 14.0;
+                        self.sprite_batch.push_line(
+                            [arc_x - 4.0 * flip, arc_y - 10.0],
+                            [arc_x + 8.0 * flip, arc_y + 10.0],
+                            2.5 * p + 1.0,
+                            [slash_col[0], slash_col[1], slash_col[2], 0.85 * p],
+                            white_uv,
+                        );
+                    } else if u.unit_type == UnitType::BehemothTitan {
+                        let ring_r = 18.0 + (1.0 - p) * 26.0;
+                        self.sprite_batch.push_circle_stroke(
+                            [dx, dy + 2.0],
+                            ring_r,
+                            ring_r * 0.5,
+                            2.2,
+                            [0.98, 0.58, 0.15, 0.85 * p],
+                            20,
+                            white_uv,
                         );
                     }
                 }

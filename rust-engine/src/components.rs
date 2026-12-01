@@ -335,6 +335,15 @@ pub enum UnitOrder {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum UnitAnimState {
+    #[default]
+    Idle = 0,
+    Moving = 1,
+    Attacking = 2,
+    Working = 3,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum HarvestPhase {
     MovingToNode,
@@ -393,6 +402,8 @@ pub struct Unit {
     pub percent_max_hp_dps: f32,
     #[serde(default)]
     pub hit_flash_timer: f32,
+    #[serde(default)]
+    pub anim_state: UnitAnimState,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

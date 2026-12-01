@@ -58,7 +58,8 @@ pub struct GpuCacheManager {
     // Mỗi building sprite có kích thước (w + 20, h + 30) để chứa cả bracket + text nhãn đã bake
     pub building_sprites: Vec<Vec<HtmlCanvasElement>>,
 
-    // 6. Units Sprite Atlas: [UnitType 0..10][ColorVariant 0..9][Facing: 0=Left, 1=Right][AnimFrame 0..8]
+    // 6. Units Sprite Atlas: [UnitType 0..10][ColorVariant 0..9][Facing: 0=Left, 1=Right][AnimFrame 0..13]
+    // Frame 0: Idle | Frames 1..=8: Walk Cycle | Frames 9..=12: Attack Cycle
     // Kích thước chuẩn cho unit sprite: 64x64 (BehemothTitan 96x96)
     pub unit_sprites: Vec<Vec<Vec<Vec<HtmlCanvasElement>>>>,
 
@@ -361,7 +362,9 @@ impl GpuCacheManager {
                 ctx.set_fill_style_str(fill_col);
                 ctx.fill_rect(ox, oy, w as f64, h as f64);
 
-                // Viền nhà
+                // Viền nhà + Hào quang Neon Glow khi bake
+                ctx.set_shadow_color(stroke_col);
+                ctx.set_shadow_blur(6.0);
                 ctx.set_stroke_style_str(stroke_col);
                 ctx.set_line_width(1.5);
                 ctx.stroke_rect(ox, oy, w as f64, h as f64);
@@ -381,6 +384,7 @@ impl GpuCacheManager {
                     h as f64,
                     stroke_col,
                 );
+                ctx.set_shadow_blur(0.0);
 
                 // Tên công trình nhãn đã bake
                 ctx.set_font("bold 10px monospace");
@@ -408,7 +412,7 @@ impl GpuCacheManager {
             UnitType::AcidBaneling,
         ];
 
-        let num_anim_frames = 8;
+        let num_anim_frames = 13;
         let mut unit_sprites = Vec::with_capacity(all_units.len());
 
         for &ut in &all_units {
@@ -430,27 +434,55 @@ impl GpuCacheManager {
                         let cx = (sprite_dim as f64) * 0.5;
                         let cy = (sprite_dim as f64) * 0.75; // Đáy chân tại cy + 1
 
-                        // Tạo 1 mock unit để dùng lại code vẽ tinh vi
+                        // Bóng đổ tiếp xúc (Contact Shadow) dưới chân lính
+                        let shadow_scale = if ut == UnitType::BehemothTitan { 1.35 } else { 1.0 };
+                        ctx.set_fill_style_str("rgba(2, 6, 23, 0.55)");
+                        ctx.begin_path();
+                        let _ = ctx.ellipse(
+                            cx,
+                            cy + 1.5,
+                            9.0 * shadow_scale,
+                            3.5 * shadow_scale,
+                            0.0,
+                            0.0,
+                            std::f64::consts::PI * 2.0,
+                        );
+                        ctx.fill();
+
+                        // Tạo 1 mock unit để dùng lại code vẽ tinh vi với 3 nhóm frame tách biệt hoàn toàn
                         let mut mock_u = config.create_unit(0, Team::Player, ut, 0.0, 0.0);
                         mock_u.flying_swords = 0; // Để sprite cơ bản không chứa kiếm tĩnh, kiếm sẽ được vẽ động theo số lượng thực tế
                         mock_u.facing_right = facing_right;
-                        mock_u.walk_cycle =
-                            (f_idx as f32) * (std::f32::consts::TAU / (num_anim_frames as f32));
-                        mock_u.attack_anim_timer = if f_idx < 4 {
-                            (4 - f_idx) as f32 * 0.25
-                        } else {
-                            0.0
-                        };
-                        if f_idx >= 1 {
+
+                        if f_idx == 0 {
+                            // Frame 0: Idle thuần túy
+                            mock_u.anim_state = crate::components::UnitAnimState::Idle;
+                            mock_u.order = crate::components::UnitOrder::Idle;
+                            mock_u.walk_cycle = 0.0;
+                            mock_u.attack_anim_timer = 0.0;
+                        } else if f_idx <= 8 {
+                            // Frames 1..=8: Chu kỳ bước đi (Walk Cycle), tuyệt đối không có attack_anim_timer
+                            mock_u.anim_state = crate::components::UnitAnimState::Moving;
                             mock_u.order =
                                 crate::components::UnitOrder::MoveTo { x: 100.0, y: 100.0 };
+                            mock_u.walk_cycle =
+                                ((f_idx - 1) as f32) * (std::f32::consts::TAU / 8.0);
+                            mock_u.attack_anim_timer = 0.0;
                         } else {
+                            // Frames 9..=12: Chu kỳ chiến đấu (Attack Cycle), đứng vững khi ra đòn
+                            mock_u.anim_state = crate::components::UnitAnimState::Attacking;
                             mock_u.order = crate::components::UnitOrder::Idle;
+                            mock_u.walk_cycle = 0.0;
+                            mock_u.attack_anim_timer = (13 - f_idx) as f32 * 0.25;
                         }
 
+                        // Hào quang Neon Glow khi bake (0ms runtime cost)
+                        ctx.set_shadow_color(col);
+                        ctx.set_shadow_blur(5.0);
                         crate::renderer::units::draw_procedural_stickman_direct(
                             &ctx, &mock_u, col, 0.0, false, cx, cy,
                         );
+                        ctx.set_shadow_blur(0.0);
 
                         frame_variants.push(c);
                     }
