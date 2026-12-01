@@ -182,6 +182,7 @@ const initialGameState: EngineSyncState = {
   autoplay_state: defaultAutoPlay,
   game_time: 0,
   is_paused: false,
+  game_speed: 1.0,
 };
 
 const SETTINGS_STORAGE_KEY = 'battlefield_blueprint_settings';
@@ -192,6 +193,12 @@ interface StoredSettings {
   autoPause: boolean;
   showGrid: boolean;
   fpsLimit: FpsLimit;
+  gameSpeed: number;
+}
+
+function clampGameSpeed(speed: number): number {
+  if (!Number.isFinite(speed)) return 1.0;
+  return Math.min(2.0, Math.max(1.0, speed));
 }
 
 function loadStoredSettings(): StoredSettings {
@@ -201,13 +208,16 @@ function loadStoredSettings(): StoredSettings {
     autoPause: true,
     showGrid: true,
     fpsLimit: 'vsync',
+    gameSpeed: 1.0,
   };
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (raw) {
+      const parsed = JSON.parse(raw);
       return {
         ...defaults,
-        ...JSON.parse(raw),
+        ...parsed,
+        gameSpeed: clampGameSpeed(parsed.gameSpeed ?? defaults.gameSpeed),
       };
     }
   } catch (e) {
@@ -330,6 +340,7 @@ export const App: React.FC = () => {
         auto_pause: settings.autoPause,
         show_grid: settings.showGrid,
         fps_limit: String(settings.fpsLimit),
+        game_speed: settings.gameSpeed,
       });
 
       const cfg = wasmBridge.getGameConfig();
@@ -501,7 +512,24 @@ export const App: React.FC = () => {
             autoplay_state: parsedAutoPlay || prev.autoplay_state,
             game_time: payload.game_time,
             is_paused: payload.is_paused,
+            game_speed:
+              typeof payload.game_speed === 'number'
+                ? clampGameSpeed(payload.game_speed)
+                : prev.game_speed,
           }));
+          if (typeof payload.game_speed === 'number') {
+            const syncedSpeed = clampGameSpeed(payload.game_speed);
+            setSettings((prev) => {
+              if (Math.abs(prev.gameSpeed - syncedSpeed) < 0.005) return prev;
+              const next = { ...prev, gameSpeed: syncedSpeed };
+              try {
+                localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+              } catch (e) {
+                // ignore
+              }
+              return next;
+            });
+          }
           break;
         }
         case 'OpenTechTreeModal': {
@@ -666,6 +694,7 @@ export const App: React.FC = () => {
       auto_pause: newSettings.autoPause,
       show_grid: newSettings.showGrid,
       fps_limit: String(newSettings.fpsLimit),
+      game_speed: clampGameSpeed(newSettings.gameSpeed),
     });
   }, []);
 
@@ -815,6 +844,7 @@ export const App: React.FC = () => {
         autoPause={settings.autoPause}
         showGrid={settings.showGrid}
         fpsLimit={settings.fpsLimit}
+        gameSpeed={settings.gameSpeed}
         isInGame={isInGame}
         onUpdateSettings={handleUpdateSettings}
         onRestartGame={handleRestartGame}

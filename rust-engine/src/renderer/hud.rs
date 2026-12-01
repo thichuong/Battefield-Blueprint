@@ -92,6 +92,34 @@ pub fn render_top_bar_hud(engine: &GameEngine, ctx: &CanvasRenderingContext2d) {
         );
     }
 
+    // Nút điều chỉnh tốc độ game (1.0x -> 2.0x)
+    let speed_btn_x = vw - 570.0;
+    let speed_val = engine.settings.game_speed.clamp(1.0, 2.0);
+    let (speed_color, speed_bg) = if speed_val >= 1.99 {
+        ("#fb923c", "rgba(154, 52, 18, 0.45)")
+    } else if speed_val > 1.01 {
+        ("#facc15", "rgba(113, 63, 18, 0.45)")
+    } else {
+        ("#38bdf8", "rgba(14, 116, 144, 0.35)")
+    };
+    let speed_label = if ((speed_val * 4.0) - (speed_val * 4.0).round()).abs() < 0.01
+        && ((speed_val * 2.0) - (speed_val * 2.0).round()).abs() > 0.01
+    {
+        format!("⏩ {:.2}x", speed_val)
+    } else {
+        format!("⏩ {:.1}x", speed_val)
+    };
+    ctx.set_fill_style_str(speed_bg);
+    ctx.fill_rect(speed_btn_x, 10.0, 85.0, 28.0);
+    ctx.set_stroke_style_str(speed_color);
+    ctx.set_line_width(1.2);
+    ctx.stroke_rect(speed_btn_x, 10.0, 85.0, 28.0);
+    ctx.set_fill_style_str(speed_color);
+    ctx.set_font("bold 12px monospace");
+    ctx.set_text_align("center");
+    let _ = ctx.fill_text(&speed_label, speed_btn_x + 42.5, 28.0);
+    ctx.set_text_align("left");
+
     // Huy hiệu đo FPS thời gian thực trên Top Bar
     let fps_btn_x = vw - 475.0;
     let fps_val = engine.fps.round();

@@ -269,5 +269,6 @@ pub fn send_sync_event(engine: &mut GameEngine) {
         player_formation: current_form,
         game_time: engine.game_time,
         is_paused: engine.is_paused,
+        game_speed: engine.settings.game_speed,
     });
 }

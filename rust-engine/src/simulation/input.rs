@@ -301,6 +301,26 @@ pub fn handle_hotkeys(engine: &mut GameEngine, key: &str) {
             engine.sim_accumulator = 0.0;
             engine.last_frame_time = 0.0;
         }
+        "Equal" | "NumpadAdd" => {
+            // Tăng tốc độ game (+0.25x, tối đa 2.0x)
+            let next = ((engine.settings.game_speed + 0.25) * 20.0).round() / 20.0;
+            engine.settings.game_speed = next.clamp(1.0, 2.0);
+            engine.top_bar_dirty = true;
+            engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+                sound: "click".to_string(),
+            });
+            send_sync_event(engine);
+        }
+        "Minus" | "NumpadSubtract" => {
+            // Giảm tốc độ game (-0.25x, tối thiểu 1.0x)
+            let next = ((engine.settings.game_speed - 0.25) * 20.0).round() / 20.0;
+            engine.settings.game_speed = next.clamp(1.0, 2.0);
+            engine.top_bar_dirty = true;
+            engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+                sound: "click".to_string(),
+            });
+            send_sync_event(engine);
+        }
         _ => {}
     }
 }

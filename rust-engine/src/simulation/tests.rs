@@ -1236,3 +1236,56 @@ fn test_unit_anim_state_never_attacks_while_moving() {
     assert_eq!(engine.units[2].anim_state, UnitAnimState::Working);
     assert_eq!(engine.units[2].attack_anim_timer, 0.0);
 }
+
+#[test]
+fn test_game_speed_scaling_clamping_and_controls() {
+    let mut engine = GameEngine::new_headless();
+    engine.is_paused = false;
+
+    // 1. Tốc độ mặc định là 1.0x
+    assert!((engine.settings.game_speed - 1.0).abs() < 1e-6);
+
+    // 0.1s thực tế ở 1.0x -> 6 sub-steps (~0.1s game_time)
+    let steps_1x = advance_sim_accumulator(&mut engine, 0.1);
+    assert_eq!(steps_1x, 6);
+    assert!((engine.game_time - 0.1).abs() < 0.01);
+
+    // 2. Đặt tốc độ 2.0x -> 0.1s thực tế chạy 12 sub-steps (~0.2s game_time)
+    engine.game_time = 0.0;
+    engine.sim_accumulator = 0.0;
+    engine.settings.game_speed = 2.0;
+    let steps_2x = advance_sim_accumulator(&mut engine, 0.1);
+    assert_eq!(steps_2x, 12);
+    assert!((engine.game_time - 0.2).abs() < 0.01);
+
+    // 3. Kiểm tra clamp [1.0, 2.0] qua lệnh ReactToEngineCommand
+    engine
+        .pending_commands
+        .push_back(crate::bridge::ReactToEngineCommand::SetGameSpeed { speed: 5.0 });
+    process_commands(&mut engine);
+    assert!((engine.settings.game_speed - 2.0).abs() < 1e-6);
+
+    engine
+        .pending_commands
+        .push_back(crate::bridge::ReactToEngineCommand::SetGameSpeed { speed: 0.2 });
+    process_commands(&mut engine);
+    assert!((engine.settings.game_speed - 1.0).abs() < 1e-6);
+
+    // 4. Kiểm tra click nút tốc độ trên Top Bar HUD: 1.0 -> 1.25 -> 1.5 -> 2.0 -> 1.0
+    let vw = engine.camera.viewport_w;
+    let click_x = vw - 525.0;
+    assert!(check_bevy_hud_click(&mut engine, click_x, 24.0));
+    assert!((engine.settings.game_speed - 1.25).abs() < 1e-6);
+    assert!(check_bevy_hud_click(&mut engine, click_x, 24.0));
+    assert!((engine.settings.game_speed - 1.5).abs() < 1e-6);
+    assert!(check_bevy_hud_click(&mut engine, click_x, 24.0));
+    assert!((engine.settings.game_speed - 2.0).abs() < 1e-6);
+    assert!(check_bevy_hud_click(&mut engine, click_x, 24.0));
+    assert!((engine.settings.game_speed - 1.0).abs() < 1e-6);
+
+    // 5. Kiểm tra phím tắt Equal (+) và Minus (-)
+    handle_hotkeys(&mut engine, "Equal");
+    assert!((engine.settings.game_speed - 1.25).abs() < 1e-6);
+    handle_hotkeys(&mut engine, "Minus");
+    assert!((engine.settings.game_speed - 1.0).abs() < 1e-6);
+}

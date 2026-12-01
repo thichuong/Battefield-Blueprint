@@ -27,6 +27,11 @@ pub fn process_commands(engine: &mut GameEngine) {
                 engine.last_frame_time = 0.0;
                 send_sync_event(engine);
             }
+            ReactToEngineCommand::SetGameSpeed { speed } => {
+                engine.settings.game_speed = speed.clamp(1.0, 2.0);
+                engine.top_bar_dirty = true;
+                send_sync_event(engine);
+            }
             ReactToEngineCommand::UpgradeTech { tech_id } => {
                 try_start_research(engine, &tech_id);
                 send_sync_event(engine);
@@ -37,6 +42,7 @@ pub fn process_commands(engine: &mut GameEngine) {
                 auto_pause,
                 show_grid,
                 fps_limit,
+                game_speed,
             } => {
                 engine.settings.sound_volume = sound_volume;
                 engine.settings.camera_speed = camera_speed;
@@ -44,6 +50,10 @@ pub fn process_commands(engine: &mut GameEngine) {
                 engine.settings.show_grid = show_grid;
                 if let Some(limit) = fps_limit {
                     engine.settings.fps_limit = limit;
+                }
+                if let Some(gs) = game_speed {
+                    engine.settings.game_speed = gs.clamp(1.0, 2.0);
+                    engine.top_bar_dirty = true;
                 }
             }
             ReactToEngineCommand::RestartGame => {

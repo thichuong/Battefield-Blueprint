@@ -11,6 +11,7 @@ import {
   Sliders,
   Pause,
   Keyboard,
+  FastForward,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { ConfirmModal } from './ConfirmModal';
@@ -34,6 +35,7 @@ interface SettingsModalProps {
   autoPause: boolean;
   showGrid: boolean;
   fpsLimit?: FpsLimit;
+  gameSpeed?: number;
   isInGame?: boolean;
   onUpdateSettings: (settings: {
     soundVolume: number;
@@ -41,6 +43,7 @@ interface SettingsModalProps {
     autoPause: boolean;
     showGrid: boolean;
     fpsLimit: FpsLimit;
+    gameSpeed: number;
   }) => void;
   onRestartGame: () => void;
   onBackToMenu?: () => void;
@@ -54,6 +57,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   autoPause,
   showGrid,
   fpsLimit = 'vsync',
+  gameSpeed = 1.0,
   isInGame = true,
   onUpdateSettings,
   onRestartGame,
@@ -171,7 +175,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={(e) => {
                       const val = parseFloat(e.target.value);
                       soundEngine.volume = val;
-                      onUpdateSettings({ soundVolume: val, cameraSpeed, autoPause, showGrid, fpsLimit });
+                      onUpdateSettings({ soundVolume: val, cameraSpeed, autoPause, showGrid, fpsLimit, gameSpeed });
                     }}
                     className="w-full accent-cyan-400 cursor-pointer h-2 bg-slate-950 rounded-lg"
                   />
@@ -189,7 +193,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onClick={() => {
                           soundEngine.volume = btn.val;
                           soundEngine.playSound('click');
-                          onUpdateSettings({ soundVolume: btn.val, cameraSpeed, autoPause, showGrid, fpsLimit });
+                          onUpdateSettings({ soundVolume: btn.val, cameraSpeed, autoPause, showGrid, fpsLimit, gameSpeed });
                         }}
                         className={`py-1.5 text-[13px] font-bold rounded border transition-all ${
                           Math.abs(soundVolume - btn.val) < 0.05
@@ -226,6 +230,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         autoPause,
                         showGrid,
                         fpsLimit,
+                        gameSpeed,
                       });
                     }}
                     className="w-full accent-cyan-400 cursor-pointer h-2 bg-slate-950 rounded-lg"
@@ -249,6 +254,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             autoPause,
                             showGrid,
                             fpsLimit,
+                            gameSpeed,
                           });
                         }}
                         className={`py-1.5 px-1 text-[13px] font-bold rounded border transition-all text-center leading-tight ${
@@ -294,6 +300,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             autoPause,
                             showGrid,
                             fpsLimit: opt.value,
+                            gameSpeed,
                           });
                         }}
                         className={`py-2 px-2 rounded-lg text-sm font-bold transition-all border text-center cursor-pointer flex flex-col items-center justify-center ${
@@ -325,6 +332,79 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <Pause className="w-4 h-4 text-cyan-400" /> Cơ Chế Trận Đấu & Hiển Thị:
                 </div>
 
+                {/* Tốc độ trận đấu (Game Speed 1.0x - 2.0x) */}
+                <div className="p-3.5 rounded-xl border border-slate-800 bg-slate-950/50 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold text-slate-100 flex items-center gap-1.5">
+                      <FastForward className="w-4 h-4 text-amber-400" /> Tốc độ trận đấu (Game Speed):
+                    </span>
+                    <span
+                      className={`font-bold text-sm px-2.5 py-0.5 rounded border ${
+                        gameSpeed >= 1.99
+                          ? 'text-orange-300 bg-orange-950/80 border-orange-600'
+                          : gameSpeed > 1.01
+                          ? 'text-amber-300 bg-amber-950/80 border-amber-600'
+                          : 'text-cyan-300 bg-cyan-950/80 border-cyan-800'
+                      }`}
+                    >
+                      {Math.abs(gameSpeed * 4 - Math.round(gameSpeed * 4)) < 0.01 &&
+                      Math.abs(gameSpeed * 2 - Math.round(gameSpeed * 2)) > 0.01
+                        ? gameSpeed.toFixed(2)
+                        : gameSpeed.toFixed(1)}
+                      x
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="1.0"
+                    max="2.0"
+                    step="0.05"
+                    value={gameSpeed}
+                    onChange={(e) => {
+                      onUpdateSettings({
+                        soundVolume,
+                        cameraSpeed,
+                        autoPause,
+                        showGrid,
+                        fpsLimit,
+                        gameSpeed: parseFloat(e.target.value),
+                      });
+                    }}
+                    className="w-full accent-amber-400 cursor-pointer h-2 bg-slate-950 rounded-lg"
+                  />
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[
+                      { label: '1.0x Chuẩn', val: 1.0 },
+                      { label: '1.25x Nhanh', val: 1.25 },
+                      { label: '1.5x Cấp tốc', val: 1.5 },
+                      { label: '2.0x Tối đa', val: 2.0 },
+                    ].map((btn) => (
+                      <button
+                        key={btn.label}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playSound('click');
+                          onUpdateSettings({
+                            soundVolume,
+                            cameraSpeed,
+                            autoPause,
+                            showGrid,
+                            fpsLimit,
+                            gameSpeed: btn.val,
+                          });
+                        }}
+                        className={`py-1.5 px-1 text-[13px] font-bold rounded border transition-all text-center leading-tight cursor-pointer ${
+                          Math.abs(gameSpeed - btn.val) < 0.03
+                            ? 'bg-amber-950/90 border-amber-400 text-amber-300'
+                            : 'bg-slate-950/60 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
+                        }`}
+                      >
+                        {btn.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {/* Switch 1: Tự động tạm dừng khi mở bảng */}
                 <div
                   onClick={() => {
@@ -335,6 +415,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       autoPause: !autoPause,
                       showGrid,
                       fpsLimit,
+                      gameSpeed,
                     });
                   }}
                   className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-all ${
@@ -377,6 +458,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       autoPause,
                       showGrid: !showGrid,
                       fpsLimit,
+                      gameSpeed,
                     });
                   }}
                   className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-all ${
@@ -424,7 +506,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     { key: 'Chuột phải', desc: 'Lệnh Di chuyển/Đánh' },
                     { key: 'Phím T', desc: 'Mở Cây Công Nghệ' },
                     { key: 'Phím B', desc: 'Bảng Tự Động Hóa' },
+                    { key: 'Phím F', desc: 'Đổi đội hình quân' },
                     { key: 'Phím Space', desc: 'Tạm dừng/Tiếp tục' },
+                    { key: 'Phím + / -', desc: 'Tốc độ game (1x - 2x)' },
                     { key: 'Phím Esc', desc: 'Đóng bảng / Thoát' },
                   ].map((hotkey) => (
                     <div

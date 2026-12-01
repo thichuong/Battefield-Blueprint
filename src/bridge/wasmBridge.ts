@@ -216,6 +216,7 @@ export interface EngineSyncState {
   autoplay_state: AutoPlayConfig;
   game_time: number;
   is_paused: boolean;
+  game_speed?: number;
 }
 
 export type EngineEventCallback = (
@@ -356,6 +357,13 @@ class WasmBridge {
     this.sendCommand({
       type: 'SetFormation',
       formation,
+    });
+  }
+
+  public setGameSpeed(speed: number) {
+    this.sendCommand({
+      type: 'SetGameSpeed',
+      speed: Math.min(2.0, Math.max(1.0, speed)),
     });
   }
 

@@ -203,10 +203,6 @@ pub fn engine_sim_step(now_ms: f64) -> u32 {
             engine.last_frame_time = now_ms;
         }
 
-        const FIXED_TIMESTEP: f32 = 1.0 / 60.0;
-        const MAX_SUB_STEPS: usize = 5;
-        engine.sim_accumulator += delta_sec;
-
         let measure_debug = engine.show_debug_overlay;
         let t0 = if measure_debug {
             get_performance_now()
@@ -214,15 +210,7 @@ pub fn engine_sim_step(now_ms: f64) -> u32 {
             0.0
         };
 
-        let mut sub_steps = 0;
-        while engine.sim_accumulator >= FIXED_TIMESTEP && sub_steps < MAX_SUB_STEPS {
-            simulation::step(engine, FIXED_TIMESTEP);
-            engine.sim_accumulator -= FIXED_TIMESTEP;
-            sub_steps += 1;
-        }
-        if sub_steps == MAX_SUB_STEPS {
-            engine.sim_accumulator = 0.0;
-        }
+        let sub_steps = simulation::advance_sim_accumulator(engine, delta_sec);
 
         if sub_steps > 0 {
             engine.top_bar_dirty = true;
@@ -286,12 +274,13 @@ pub fn engine_render_frame(now_ms: f64, mouse_x: f32, mouse_y: f32) -> u32 {
 
         // 3. Tính hệ số nội suy khung hình (alpha) từ thời gian trôi qua kể từ tick 60Hz gần nhất
         const FIXED_TIMESTEP: f32 = 1.0 / 60.0;
+        let speed = engine.settings.game_speed.clamp(1.0, 2.0);
         let extra_sec = if !engine.is_paused
             && !engine.game_over
             && engine.last_frame_time > 0.0
             && now_ms > engine.last_frame_time
         {
-            (((now_ms - engine.last_frame_time) / 1000.0) as f32).min(FIXED_TIMESTEP)
+            ((((now_ms - engine.last_frame_time) / 1000.0) as f32) * speed).min(FIXED_TIMESTEP)
         } else {
             0.0
         };

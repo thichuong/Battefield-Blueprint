@@ -15,6 +15,27 @@ pub fn check_bevy_hud_click(engine: &mut GameEngine, sx: f32, sy: f32) -> bool {
     let vw = engine.camera.viewport_w;
     let vh = engine.camera.viewport_h;
 
+    // -2. Nút chỉnh tốc độ game (1.0x -> 1.25x -> 1.5x -> 2.0x) (x ~ vw - 570, y: 10..42, w: 85)
+    if (vw - 570.0..=vw - 485.0).contains(&sx) && (10.0..=42.0).contains(&sy) {
+        let cur = engine.settings.game_speed.clamp(1.0, 2.0);
+        let next = if cur < 1.24 {
+            1.25
+        } else if cur < 1.49 {
+            1.5
+        } else if cur < 1.99 {
+            2.0
+        } else {
+            1.0
+        };
+        engine.settings.game_speed = next;
+        engine.top_bar_dirty = true;
+        engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+            sound: "click".to_string(),
+        });
+        send_sync_event(engine);
+        return true;
+    }
+
     // -1. Nút đo FPS ở thanh trên cùng (click để bật/tắt bảng chi tiết hiệu năng)
     if (vw - 475.0..=vw - 400.0).contains(&sx) && (10.0..=42.0).contains(&sy) {
         engine.show_debug_overlay = !engine.show_debug_overlay;

@@ -486,6 +486,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
                     { key: 'Phím B', desc: 'Bật / Tắt bảng điều khiển Chế độ Tự Động (Auto-Play).' },
                     { key: 'Phím H / Click HUD', desc: 'Bật / Tắt bảng Cẩm Nang Hướng Dẫn Chơi Game này.' },
                     { key: 'Phím Space', desc: 'Tạm dừng (Pause) hoặc Tiếp tục diễn biến trận đấu.' },
+                    { key: 'Phím + / - (hoặc HUD)', desc: 'Điều chỉnh tốc độ diễn biến trận đấu từ x1.0 đến x2.0.' },
                     { key: 'Phím ESC', desc: 'Mở Bảng Cài Đặt Game / Đóng cửa sổ đang mở / Hủy lệnh xây dựng.' },
                     { key: 'Phím F3 hoặc ~', desc: 'Bật / Tắt bảng giám sát hiệu năng thực tế (FPS, Sim Time ms, Render Time ms).' },
                     { key: 'Cuộn Chuột', desc: 'Phóng to / Thu nhỏ góc nhìn chiến trường (Zoom 0.5x - 2.0x).' },

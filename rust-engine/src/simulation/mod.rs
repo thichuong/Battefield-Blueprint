@@ -20,6 +20,24 @@ pub use units::*;
 use crate::components::Team;
 use crate::GameEngine;
 
+pub fn advance_sim_accumulator(engine: &mut GameEngine, delta_sec: f32) -> usize {
+    const FIXED_TIMESTEP: f32 = 1.0 / 60.0;
+    const MAX_SUB_STEPS: usize = 12;
+    let speed = engine.settings.game_speed.clamp(1.0, 2.0);
+    engine.sim_accumulator += delta_sec * speed;
+
+    let mut sub_steps = 0;
+    while engine.sim_accumulator >= FIXED_TIMESTEP && sub_steps < MAX_SUB_STEPS {
+        step(engine, FIXED_TIMESTEP);
+        engine.sim_accumulator -= FIXED_TIMESTEP;
+        sub_steps += 1;
+    }
+    if sub_steps == MAX_SUB_STEPS {
+        engine.sim_accumulator = 0.0;
+    }
+    sub_steps
+}
+
 pub fn step(engine: &mut GameEngine, dt: f32) {
     // 1. Xử lý các lệnh từ React
     if !engine.is_headless {
@@ -40,9 +58,10 @@ pub fn step(engine: &mut GameEngine, dt: f32) {
         u.prev_y = u.y;
     }
 
-    // 2. Di chuyển Camera bằng phím WASD / Mũi tên và Edge Scrolling
+    // 2. Di chuyển Camera bằng phím WASD / Mũi tên và Edge Scrolling (giữ tốc độ camera theo thời gian thực)
     if !engine.is_headless {
-        update_camera(engine, dt);
+        let speed = engine.settings.game_speed.clamp(1.0, 2.0);
+        update_camera(engine, dt / speed);
     }
 
     // 3. Cập nhật Kinh tế tự nhiên & Đo tốc độ thu nhập

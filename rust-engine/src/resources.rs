@@ -83,10 +83,16 @@ pub struct GameSettings {
     pub show_grid: bool,
     #[serde(default = "default_fps_limit")]
     pub fps_limit: String,
+    #[serde(default = "default_game_speed")]
+    pub game_speed: f32,
 }
 
 fn default_fps_limit() -> String {
     "vsync".to_string()
+}
+
+fn default_game_speed() -> f32 {
+    1.0
 }
 
 impl Default for GameSettings {
@@ -97,6 +103,7 @@ impl Default for GameSettings {
             auto_pause_on_tech: true,
             show_grid: true,
             fps_limit: default_fps_limit(),
+            game_speed: default_game_speed(),
         }
     }
 }
