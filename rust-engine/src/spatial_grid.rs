@@ -28,6 +28,7 @@ pub struct SpatialGrid {
     pub building_id_to_index: HashMap<u32, usize>,
     indexed_unit_count: usize,
     indexed_building_count: usize,
+    max_entity_radius: f32,
 }
 
 impl Default for SpatialGrid {
@@ -46,6 +47,7 @@ impl SpatialGrid {
             building_id_to_index: HashMap::with_capacity(128),
             indexed_unit_count: 0,
             indexed_building_count: 0,
+            max_entity_radius: 0.0,
         }
     }
 
@@ -56,6 +58,12 @@ impl SpatialGrid {
         self.building_id_to_index.clear();
         self.indexed_unit_count = 0;
         self.indexed_building_count = 0;
+        self.max_entity_radius = 0.0;
+    }
+
+    #[inline]
+    pub fn max_entity_radius(&self) -> f32 {
+        self.max_entity_radius
     }
 
     /// Đánh dấu lưới không còn khớp chỉ mục (khi có thực thể bị xóa khỏi mảng)
@@ -147,7 +155,20 @@ impl SpatialGrid {
         r * COLS + c
     }
 
+    #[inline]
+    fn cell_bounds(&self, pos: Vec2, radius: f32) -> (usize, usize, usize, usize) {
+        let search_r = radius + self.max_entity_radius;
+        let min_c = (((pos.x - search_r) / CELL_SIZE).max(0.0) as usize).min(COLS - 1);
+        let max_c = (((pos.x + search_r) / CELL_SIZE).max(0.0) as usize).min(COLS - 1);
+        let min_r = (((pos.y - search_r) / CELL_SIZE).max(0.0) as usize).min(ROWS - 1);
+        let max_r = (((pos.y + search_r) / CELL_SIZE).max(0.0) as usize).min(ROWS - 1);
+        (min_c, max_c, min_r, max_r)
+    }
+
     pub fn insert(&mut self, entity: GridEntity) {
+        if entity.radius > self.max_entity_radius {
+            self.max_entity_radius = entity.radius;
+        }
         let (c, r) = self.cell_coord(entity.pos.x, entity.pos.y);
         let idx = self.cell_index(c, r);
         let next = self.cell_heads[idx];
@@ -163,10 +184,7 @@ impl SpatialGrid {
         max_range: f32,
         my_faction: u8,
     ) -> Option<(u32, bool, f32)> {
-        let min_c = (((pos.x - max_range) / CELL_SIZE).max(0.0) as usize).min(COLS - 1);
-        let max_c = (((pos.x + max_range) / CELL_SIZE).max(0.0) as usize).min(COLS - 1);
-        let min_r = (((pos.y - max_range) / CELL_SIZE).max(0.0) as usize).min(ROWS - 1);
-        let max_r = (((pos.y + max_range) / CELL_SIZE).max(0.0) as usize).min(ROWS - 1);
+        let (min_c, max_c, min_r, max_r) = self.cell_bounds(pos, max_range);
 
         let mut best_threat: Option<(u32, bool, f32)> = None;
         let mut best_threat_dist_sq = max_range * max_range;
@@ -211,10 +229,7 @@ impl SpatialGrid {
         max_range: f32,
         my_team: Team,
     ) -> Option<(u32, bool, f32)> {
-        let min_c = (((pos.x - max_range) / CELL_SIZE).max(0.0) as usize).min(COLS - 1);
-        let max_c = (((pos.x + max_range) / CELL_SIZE).max(0.0) as usize).min(COLS - 1);
-        let min_r = (((pos.y - max_range) / CELL_SIZE).max(0.0) as usize).min(ROWS - 1);
-        let max_r = (((pos.y + max_range) / CELL_SIZE).max(0.0) as usize).min(ROWS - 1);
+        let (min_c, max_c, min_r, max_r) = self.cell_bounds(pos, max_range);
 
         let mut best_threat: Option<(u32, bool, f32)> = None;
         let mut best_threat_dist_sq = max_range * max_range;
@@ -258,10 +273,7 @@ impl SpatialGrid {
     where
         F: FnMut(&GridEntity, f32),
     {
-        let min_c = (((pos.x - radius) / CELL_SIZE).max(0.0) as usize).min(COLS - 1);
-        let max_c = (((pos.x + radius) / CELL_SIZE).max(0.0) as usize).min(COLS - 1);
-        let min_r = (((pos.y - radius) / CELL_SIZE).max(0.0) as usize).min(ROWS - 1);
-        let max_r = (((pos.y + radius) / CELL_SIZE).max(0.0) as usize).min(ROWS - 1);
+        let (min_c, max_c, min_r, max_r) = self.cell_bounds(pos, radius);
 
         for r in min_r..=max_r {
             for c in min_c..=max_c {
@@ -286,10 +298,7 @@ impl SpatialGrid {
     /// Kiểm tra nhanh xem có quân thù địch trong bán kính không (phục vụ placement, reflexes)
     #[inline]
     pub fn has_hostile_in_radius(&self, pos: Vec2, radius: f32, my_faction: u8) -> bool {
-        let min_c = (((pos.x - radius) / CELL_SIZE).max(0.0) as usize).min(COLS - 1);
-        let max_c = (((pos.x + radius) / CELL_SIZE).max(0.0) as usize).min(COLS - 1);
-        let min_r = (((pos.y - radius) / CELL_SIZE).max(0.0) as usize).min(ROWS - 1);
-        let max_r = (((pos.y + radius) / CELL_SIZE).max(0.0) as usize).min(ROWS - 1);
+        let (min_c, max_c, min_r, max_r) = self.cell_bounds(pos, radius);
 
         for r in min_r..=max_r {
             for c in min_c..=max_c {
@@ -314,10 +323,7 @@ impl SpatialGrid {
 
     /// Tìm tất cả thực thể trong bán kính radius
     pub fn query_radius(&self, pos: Vec2, radius: f32) -> Vec<GridEntity> {
-        let min_c = (((pos.x - radius) / CELL_SIZE).max(0.0) as usize).min(COLS - 1);
-        let max_c = (((pos.x + radius) / CELL_SIZE).max(0.0) as usize).min(COLS - 1);
-        let min_r = (((pos.y - radius) / CELL_SIZE).max(0.0) as usize).min(ROWS - 1);
-        let max_r = (((pos.y + radius) / CELL_SIZE).max(0.0) as usize).min(ROWS - 1);
+        let (min_c, max_c, min_r, max_r) = self.cell_bounds(pos, radius);
 
         let mut results = Vec::new();
 

@@ -72,17 +72,19 @@ pub fn update_magic_circles(engine: &mut GameEngine, dt: f32) {
         let dmg_type = circle.damage_type;
 
         // 1. Sát thương lên lính & công trình địch qua SpatialGrid trong bán kính circle.radius
+        // Mở rộng truy vấn thô thêm góc chéo công trình để bắt chính xác va chạm hình tròn - hình chữ nhật (AABB)
         affected_units.clear();
         affected_buildings.clear();
+        let building_corner_pad = (engine.spatial_grid.max_entity_radius() * 0.45).max(25.0);
 
         engine.spatial_grid.for_each_hostile_in_radius(
             glam::Vec2::new(circle.x, circle.y),
-            circle.radius,
+            circle.radius + building_corner_pad,
             c_faction,
             |entity, dist| {
                 if entity.is_building {
                     affected_buildings.push((entity.index, dist));
-                } else {
+                } else if dist <= circle.radius + entity.radius {
                     affected_units.push((entity.index, dist));
                 }
             },
@@ -124,6 +126,15 @@ pub fn update_magic_circles(engine: &mut GameEngine, dt: f32) {
         for &(b_idx, _dist) in &affected_buildings {
             if b_idx < engine.buildings.len() {
                 let b = &mut engine.buildings[b_idx];
+                let hw = b.width * 0.5;
+                let hh = b.height * 0.5;
+                let closest_x = circle.x.clamp(b.x - hw, b.x + hw);
+                let closest_y = circle.y.clamp(b.y - hh, b.y + hh);
+                let dx = circle.x - closest_x;
+                let dy = circle.y - closest_y;
+                if dx * dx + dy * dy > circle.radius * circle.radius {
+                    continue;
+                }
                 let b_rad = b.width.max(b.height) * 0.5;
                 let raw_dmg = circle_dps * b.max_hp * dt;
                 let taken = calculate_effective_damage(raw_dmg, dmg_type, &b.resistances);

@@ -543,11 +543,11 @@ fn test_void_warlock_summons_persistent_magic_circles() {
     engine.units.retain(|u| u.id == 2);
     assert_eq!(engine.units.len(), 1);
 
-    // Vòng ma thuật vẫn tồn tại và thiêu đốt 10% max HP mỗi giây trong 1s (tính qua kháng Arcane)
+    // Vòng ma thuật vẫn tồn tại và thiêu đốt 5% max HP mỗi giây trong 1s (tính qua kháng Arcane)
     update_magic_circles(&mut engine, 1.0);
     assert_eq!(engine.magic_circles.len(), 1);
     let expected_dmg = calculate_effective_damage(
-        target_max_hp * 0.10,
+        target_max_hp * crate::config::VOID_WARLOCK_DEFAULT_MAX_HP_DPS,
         DamageType::Arcane,
         &target_resistances,
     );
@@ -655,6 +655,105 @@ fn test_void_warlock_magic_circle_corrosive_and_building_effects() {
         engine.buildings[0].under_attack_timer,
         crate::config::BUILDING_UNDER_ATTACK_DURATION
     );
+}
+
+#[test]
+fn test_void_warlock_magic_circle_damages_building_on_edge_corner_and_cell_boundary() {
+    let cfg = crate::config::GameConfig::default();
+
+    // Trường hợp 1: Vòng ma thuật chạm mép công trình qua ranh giới ô SpatialGrid (CELL_SIZE = 150)
+    // CommandCenter (90x90, half=45) tâm tại x=310 (ô 2), mép trái tại x=265.
+    // Vòng ma thuật r=55 tâm tại x=215 (ô 1), mép phải tại x=270 (<300 nên vẫn trong ô 1, nhưng chạm công trình 5px).
+    {
+        let mut engine = crate::GameEngine::new_headless();
+        engine.units.clear();
+        engine.buildings.clear();
+        engine.magic_circles.clear();
+
+        let cc = cfg.create_building(1, Team::Enemy, BuildingType::CommandCenter, 310.0, 200.0, true);
+        let init_hp = cc.hp;
+        engine.buildings.push(cc);
+        engine.magic_circles.push(crate::components::MagicCircle {
+            id: 1,
+            team: Team::Player,
+            x: 215.0,
+            y: 200.0,
+            radius: 55.0,
+            lifetime: 5.0,
+            max_lifetime: 5.0,
+            tick_timer: 0.0,
+            damage_pct_per_sec: 0.10,
+            damage_type: DamageType::Arcane,
+        });
+
+        update_magic_circles(&mut engine, 0.5);
+        assert!(
+            engine.buildings[0].hp < init_hp,
+            "Building should take damage when magic circle touches edge across spatial grid cell boundary"
+        );
+    }
+
+    // Trường hợp 2: Vòng ma thuật chạm góc công trình (dist tới tâm > r + half_width, nhưng chạm góc AABB)
+    // CommandCenter (90x90) tâm (300, 200), góc trên-trái (255, 155).
+    // Vòng ma thuật r=55 tâm (220, 120): dist tới góc = sqrt(35^2 + 35^2) = 49.5 <= 55.
+    {
+        let mut engine = crate::GameEngine::new_headless();
+        engine.units.clear();
+        engine.buildings.clear();
+        engine.magic_circles.clear();
+
+        let cc = cfg.create_building(1, Team::Enemy, BuildingType::CommandCenter, 300.0, 200.0, true);
+        let init_hp = cc.hp;
+        engine.buildings.push(cc);
+        engine.magic_circles.push(crate::components::MagicCircle {
+            id: 1,
+            team: Team::Player,
+            x: 220.0,
+            y: 120.0,
+            radius: 55.0,
+            lifetime: 5.0,
+            max_lifetime: 5.0,
+            tick_timer: 0.0,
+            damage_pct_per_sec: 0.10,
+            damage_type: DamageType::Arcane,
+        });
+
+        update_magic_circles(&mut engine, 0.5);
+        assert!(
+            engine.buildings[0].hp < init_hp,
+            "Building should take damage when magic circle touches building corner"
+        );
+    }
+
+    // Trường hợp 3: Vòng ma thuật nằm ngoài công trình (cách mép 1px) -> không gây sát thương
+    {
+        let mut engine = crate::GameEngine::new_headless();
+        engine.units.clear();
+        engine.buildings.clear();
+        engine.magic_circles.clear();
+
+        let cc = cfg.create_building(1, Team::Enemy, BuildingType::CommandCenter, 300.0, 200.0, true);
+        let init_hp = cc.hp;
+        engine.buildings.push(cc);
+        engine.magic_circles.push(crate::components::MagicCircle {
+            id: 1,
+            team: Team::Player,
+            x: 199.0,
+            y: 200.0,
+            radius: 55.0,
+            lifetime: 5.0,
+            max_lifetime: 5.0,
+            tick_timer: 0.0,
+            damage_pct_per_sec: 0.10,
+            damage_type: DamageType::Arcane,
+        });
+
+        update_magic_circles(&mut engine, 0.5);
+        assert_eq!(
+            engine.buildings[0].hp, init_hp,
+            "Building should NOT take damage when magic circle does not touch it"
+        );
+    }
 }
 
 #[test]

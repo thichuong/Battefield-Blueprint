@@ -424,14 +424,16 @@ impl WgpuRenderer {
 
         // 3.3. Vòng ma thuật (Magic Circles)
         for mc in &engine.magic_circles {
-            if !engine.camera.is_point_visible(mc.x, mc.y, 120.0) {
+            if !engine.camera.is_point_visible(mc.x, mc.y, mc.radius + 20.0) {
                 continue;
             }
             let uv = &self.atlas.magic_circle_uv;
             let mc_rot = (engine.game_time * 0.8) % std::f32::consts::TAU;
+            // Texture magic_circle_canvas (192x192) vẽ vòng ngoài ở bán kính r = 85.0
+            let mc_size = 192.0 * (mc.radius / 85.0);
             self.sprite_batch.push(
                 [mc.x, mc.y],
-                [192.0, 192.0],
+                [mc_size, mc_size],
                 uv.min,
                 uv.max,
                 [1.0, 1.0, 1.0, 0.85],

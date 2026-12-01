@@ -34,7 +34,7 @@ pub const MAX_CONCURRENT_RESEARCH_PER_BRANCH: usize = 1; // 1 công nghệ mỗi
 pub const MAX_TOTAL_CONCURRENT_RESEARCH: usize = 4; // Tối đa 4 nhánh chạy đồng thời
 
 // === KỸ NĂNG ĐƠN VỊ ĐẶC BIỆT (SPECIAL UNIT ABILITIES) ===
-pub const VOID_WARLOCK_DEFAULT_MAX_HP_DPS: f32 = 0.10; // 10% máu tối đa mỗi giây
+pub const VOID_WARLOCK_DEFAULT_MAX_HP_DPS: f32 = 0.05; // 5% máu tối đa mỗi giây
 pub const VOID_WARLOCK_CIRCLE_LIFETIME: f32 = 5.0; // Thời gian duy trì vòng ma thuật (5s)
 pub const VOID_WARLOCK_CIRCLE_RADIUS: f32 = 55.0; // Bán kính vòng ma thuật (55px)
 
