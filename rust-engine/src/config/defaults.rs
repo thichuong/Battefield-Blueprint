@@ -207,7 +207,7 @@ impl Default for GameConfig {
                         .to_string(),
                 hp: 135.0,
                 speed: 100.0,
-                attack_range: 175.0,
+                attack_range: 125.0,
                 attack_damage: 0.0,
                 attack_cooldown: 2.0,
                 damage_type: DamageType::Arcane,
