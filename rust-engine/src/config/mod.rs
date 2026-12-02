@@ -149,6 +149,17 @@ impl GameConfig {
         }
     }
 
+    #[inline]
+    pub fn get_building_territory_radius(&self, b_type: crate::components::BuildingType) -> f32 {
+        if let Some(b) = self.get_building(b_type) {
+            b.territory_radius.max(0.0)
+        } else if b_type == crate::components::BuildingType::CommandCenter {
+            TERRITORY_RADIUS_COMMAND_CENTER
+        } else {
+            TERRITORY_RADIUS_STANDARD
+        }
+    }
+
     pub fn get_building_cost_label(&self, b_type: crate::components::BuildingType) -> String {
         let (min, en) = self.get_building_cost(b_type);
         if en > 0.0 {
@@ -263,6 +274,7 @@ impl GameConfig {
             turret_cooldown: 0.0,
             turret_damage_type: DamageType::Physical,
             turret_projectile_speed: 0.0,
+            territory_radius: TERRITORY_RADIUS_STANDARD,
         };
         let cfg = self.get_building(b_type).unwrap_or(&default_cfg);
 

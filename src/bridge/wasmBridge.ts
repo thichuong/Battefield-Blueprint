@@ -62,6 +62,7 @@ export interface BuildingStatsConfig {
   turret_cooldown: number;
   turret_damage_type: 'Physical' | 'Energy' | 'Explosive' | 'Arcane';
   turret_projectile_speed: number;
+  territory_radius: number;
 }
 
 export interface EconomyConfig {

@@ -104,6 +104,11 @@ pub fn handle_mouse_down(engine: &mut GameEngine, button: i32, cx: f32, cy: f32)
             engine.is_mouse_down = false;
         }
     } else if button == 2 {
+        if engine.build_mode.is_some() {
+            engine.build_mode = None;
+            engine.selection_box = None;
+            return;
+        }
         let vw = engine.camera.viewport_w;
         let vh = engine.camera.viewport_h;
 
@@ -147,8 +152,9 @@ pub fn handle_mouse_up(engine: &mut GameEngine, button: i32, cx: f32, cy: f32) {
         if let Some(b_type) = engine.build_mode {
             // Đặt móng xây nhà
             let (wx, wy) = engine.screen_to_world(cx, cy);
-            try_place_building(engine, b_type, wx, wy);
-            engine.build_mode = None;
+            if try_place_building(engine, b_type, wx, wy) {
+                engine.build_mode = None;
+            }
             engine.selection_box = None;
         } else if dx > 8.0 || dy > 8.0 {
             // Box selection
@@ -575,7 +581,28 @@ pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
     });
 }
 
-pub fn try_place_building(engine: &mut GameEngine, b_type: BuildingType, wx: f32, wy: f32) {
+pub fn try_place_building(engine: &mut GameEngine, b_type: BuildingType, wx: f32, wy: f32) -> bool {
+    if let Err(err) =
+        crate::simulation::validate_building_placement(engine, Team::Player, b_type, wx, wy)
+    {
+        if !engine.is_headless {
+            let ft_id = engine.alloc_id();
+            engine.floating_texts.push(FloatingText {
+                id: ft_id,
+                text: err.message().to_string(),
+                x: wx,
+                y: wy - 20.0,
+                color: "#ef4444".to_string(),
+                lifetime: 1.4,
+                max_lifetime: 1.4,
+            });
+            engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+                sound: "error".to_string(),
+            });
+        }
+        return false;
+    }
+
     let (cost_min, cost_en) = engine.config.get_building_cost(b_type);
 
     if engine.player_eco.minerals >= cost_min && engine.player_eco.energy >= cost_en {
@@ -631,5 +658,23 @@ pub fn try_place_building(engine: &mut GameEngine, b_type: BuildingType, wx: f32
         engine.outgoing_events.push(EngineToReactEvent::PlaySound {
             sound: "place_building".to_string(),
         });
+        true
+    } else {
+        if !engine.is_headless {
+            let ft_id = engine.alloc_id();
+            engine.floating_texts.push(FloatingText {
+                id: ft_id,
+                text: "Không đủ tài nguyên!".to_string(),
+                x: wx,
+                y: wy - 20.0,
+                color: "#ef4444".to_string(),
+                lifetime: 1.4,
+                max_lifetime: 1.4,
+            });
+            engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+                sound: "error".to_string(),
+            });
+        }
+        false
     }
 }

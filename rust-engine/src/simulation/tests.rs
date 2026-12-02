@@ -1289,3 +1289,254 @@ fn test_game_speed_scaling_clamping_and_controls() {
     handle_hotkeys(&mut engine, "Minus");
     assert!((engine.settings.game_speed - 1.0).abs() < 1e-6);
 }
+
+#[test]
+fn test_building_placement_overlap_and_territory_rules() {
+    let mut engine = GameEngine::new_headless();
+    engine.buildings.clear();
+    engine.minerals.clear();
+    engine.obstacles.clear();
+    engine.player_eco.minerals = 5000.0;
+    engine.player_eco.energy = 5000.0;
+
+    // Thiết lập Slot 0 (Player) và Slot 2 (Ally) cùng phe 0; Slot 1 (Enemy) phe 1
+    engine.player_slots[0].faction = 0;
+    engine.player_slots[1].faction = 1;
+    engine.player_slots[2].active = true;
+    engine.player_slots[2].faction = 0;
+
+    let cfg = engine.config.clone();
+    // Player CC tại (1000, 1000) đã xây xong -> mở lãnh thổ bán kính 550px
+    engine.buildings.push(cfg.create_building(
+        1,
+        Team::Player,
+        BuildingType::CommandCenter,
+        1000.0,
+        1000.0,
+        true,
+    ));
+    // Ally Turret tại (2200, 2200) đã xây xong -> mở lãnh thổ bán kính 220px
+    engine.buildings.push(cfg.create_building(
+        2,
+        Team::from_index(2),
+        BuildingType::TurretTower,
+        2200.0,
+        2200.0,
+        true,
+    ));
+    // Enemy CC tại (3600, 3600) đã xây xong -> mở lãnh thổ địch bán kính 550px
+    engine.buildings.push(cfg.create_building(
+        3,
+        Team::Enemy,
+        BuildingType::CommandCenter,
+        3600.0,
+        3600.0,
+        true,
+    ));
+
+    // 1. Không được xây chồng lên công trình có sẵn
+    assert_eq!(
+        validate_building_placement(&engine, Team::Player, BuildingType::TurretTower, 1010.0, 1010.0),
+        Err(BuildPlacementError::OverlapsBuilding)
+    );
+    assert!(!try_place_building(
+        &mut engine,
+        BuildingType::TurretTower,
+        1010.0,
+        1010.0
+    ));
+
+    // 2. Xây tháp trong lãnh thổ bản thân (cách CC 200px <= 550px) -> Hợp lệ
+    assert!(try_place_building(
+        &mut engine,
+        BuildingType::TurretTower,
+        1200.0,
+        1000.0
+    ));
+
+    // 3. Xây tháp trong lãnh thổ đồng minh (cách Ally Turret 100px <= 220px) -> Hợp lệ
+    assert!(
+        validate_building_placement(&engine, Team::Player, BuildingType::SupplyDepot, 2300.0, 2200.0)
+            .is_ok()
+    );
+
+    // 4. Không thể xây tháp thường ở vùng trung lập (không thuộc phe nào)
+    assert_eq!(
+        validate_building_placement(&engine, Team::Player, BuildingType::TurretTower, 1700.0, 1000.0),
+        Err(BuildPlacementError::OutsideAlliedTerritory)
+    );
+
+    // 5. Không thể xây tháp thường ở lãnh thổ địch
+    assert_eq!(
+        validate_building_placement(&engine, Team::Player, BuildingType::Barracks, 3750.0, 3600.0),
+        Err(BuildPlacementError::OutsideAlliedTerritory)
+    );
+
+    // 6. CommandCenter xây được ở vùng trung lập, nhưng KHÔNG xây được trong lãnh thổ địch
+    assert!(validate_building_placement(
+        &engine,
+        Team::Player,
+        BuildingType::CommandCenter,
+        1700.0,
+        1000.0
+    )
+    .is_ok());
+    assert_eq!(
+        validate_building_placement(
+            &engine,
+            Team::Player,
+            BuildingType::CommandCenter,
+            3750.0,
+            3600.0
+        ),
+        Err(BuildPlacementError::InsideHostileTerritory)
+    );
+}
+
+#[test]
+fn test_territory_activates_only_after_construction_completes_and_clears_on_destroy() {
+    let mut engine = GameEngine::new_headless();
+    engine.buildings.clear();
+    engine.minerals.clear();
+    engine.obstacles.clear();
+    engine.player_eco.minerals = 5000.0;
+    engine.player_eco.energy = 5000.0;
+
+    let cfg = engine.config.clone();
+    // CC tại (1000, 1000) đã xây xong (bán kính 550px -> mép tại x = 1550)
+    engine.buildings.push(cfg.create_building(
+        1,
+        Team::Player,
+        BuildingType::CommandCenter,
+        1000.0,
+        1000.0,
+        true,
+    ));
+
+    // Đặt 1 TurretTower tại (1500, 1000) sát mép trong lãnh thổ CC (chưa xây xong: build_progress = 0.05)
+    assert!(try_place_building(
+        &mut engine,
+        BuildingType::TurretTower,
+        1500.0,
+        1000.0
+    ));
+    let turret_id = engine.buildings.last().unwrap().id;
+
+    // Điểm (1650, 1000) nằm ngoài 550px của CC (cách CC 650px), nhưng nằm trong 220px của tháp (cách tháp 150px).
+    // Khi tháp CHƯA xây xong -> chưa tạo lãnh thổ -> KHÔNG được xây!
+    assert_eq!(
+        get_territory_owner_at(&engine, 1650.0, 1000.0),
+        None
+    );
+    assert_eq!(
+        validate_building_placement(&engine, Team::Player, BuildingType::PowerReactor, 1650.0, 1000.0),
+        Err(BuildPlacementError::OutsideAlliedTerritory)
+    );
+
+    // Hoàn tất xây dựng tháp -> lãnh thổ nhỏ (220px) kích hoạt -> xây được!
+    if let Some(t) = engine.buildings.iter_mut().find(|b| b.id == turret_id) {
+        t.build_progress = 1.0;
+        t.hp = t.max_hp;
+    }
+    assert_eq!(
+        get_territory_owner_at(&engine, 1650.0, 1000.0),
+        Some(engine.get_faction(Team::Player))
+    );
+    assert!(validate_building_placement(
+        &engine,
+        Team::Player,
+        BuildingType::PowerReactor,
+        1650.0,
+        1000.0
+    )
+    .is_ok());
+
+    // Phá hủy tháp -> vùng (1650, 1000) mất lãnh thổ trở về trung lập
+    if let Some(t) = engine.buildings.iter_mut().find(|b| b.id == turret_id) {
+        t.hp = 0.0;
+    }
+    cleanup_dead_buildings(&mut engine);
+    assert_eq!(get_territory_owner_at(&engine, 1650.0, 1000.0), None);
+    assert_eq!(
+        validate_building_placement(&engine, Team::Player, BuildingType::PowerReactor, 1650.0, 1000.0),
+        Err(BuildPlacementError::OutsideAlliedTerritory)
+    );
+}
+
+#[test]
+fn test_territory_perimeter_segments_meet_seamlessly_without_gaps() {
+    let mut engine = GameEngine::new_headless();
+    engine.buildings.clear();
+    engine.camera.x = 1200.0;
+    engine.camera.y = 1000.0;
+    engine.camera.viewport_w = 2000.0;
+    engine.camera.viewport_h = 2000.0;
+    engine.camera.zoom = 1.0;
+
+    let cfg = engine.config.clone();
+    // Hai vòng tròn giao nhau: CC (1000, 1000, r=550) và Turret (1480, 1000, r=220)
+    engine.buildings.push(cfg.create_building(
+        1,
+        Team::Player,
+        BuildingType::CommandCenter,
+        1000.0,
+        1000.0,
+        true,
+    ));
+    engine.buildings.push(cfg.create_building(
+        2,
+        Team::Player,
+        BuildingType::TurretTower,
+        1480.0,
+        1000.0,
+        true,
+    ));
+    // Tháp nằm trọn bên trong CC (1100, 1000, r=220) -> không được phát ra đoạn nào
+    engine.buildings.push(cfg.create_building(
+        3,
+        Team::Player,
+        BuildingType::SupplyDepot,
+        1100.0,
+        1000.0,
+        true,
+    ));
+
+    let mut segments: Vec<([f32; 2], [f32; 2])> = Vec::new();
+    crate::renderer::buildings::for_each_territory_perimeter_segment(
+        &engine,
+        |_team_idx, p1, p2| {
+            segments.push((p1, p2));
+        },
+    );
+
+    assert!(!segments.is_empty());
+
+    // Mọi đỉnh đầu/cuối phải xuất hiện với bậc chẵn (tạo thành chu trình khép kín không đứt nét)
+    for (i, &(p1, p2)) in segments.iter().enumerate() {
+        let mut p1_matches = 0usize;
+        let mut p2_matches = 0usize;
+        for (j, &(q1, q2)) in segments.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            if (p1[0] - q1[0]).hypot(p1[1] - q1[1]) < 1e-2
+                || (p1[0] - q2[0]).hypot(p1[1] - q2[1]) < 1e-2
+            {
+                p1_matches += 1;
+            }
+            if (p2[0] - q1[0]).hypot(p2[1] - q1[1]) < 1e-2
+                || (p2[0] - q2[0]).hypot(p2[1] - q2[1]) < 1e-2
+            {
+                p2_matches += 1;
+            }
+        }
+        assert!(
+            p1_matches >= 1 && p2_matches >= 1,
+            "Segment {:?} -> {:?} has dangling endpoint (matches: {}, {})",
+            p1,
+            p2,
+            p1_matches,
+            p2_matches
+        );
+    }
+}

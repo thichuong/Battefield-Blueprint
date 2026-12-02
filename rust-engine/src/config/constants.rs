@@ -29,6 +29,12 @@ pub const WORKER_BUILD_RANGE: f32 = 90.0; // Khoảng cách thợ hỗ trợ xâ
 pub const BUILDING_UNDER_ATTACK_DURATION: f32 = 5.0; // Thời gian duy trì hiệu ứng bị tấn công (5s)
 pub const BUILDING_UNDER_ATTACK_SPEED_MULTIPLIER: f32 = 0.20; // Giảm còn 30% tốc độ xây khi bị tấn công
 
+// === LÃNH THỔ & RÀNG BUỘC ĐẶT CÔNG TRÌNH ===
+pub const TERRITORY_RADIUS_COMMAND_CENTER: f32 = 550.0; // Phạm vi lãnh thổ lớn quanh CommandCenter
+pub const TERRITORY_RADIUS_STANDARD: f32 = 220.0; // Phạm vi lãnh thổ nhỏ quanh các tháp thường
+pub const BUILDING_PLACEMENT_PADDING: f32 = 4.0; // Khoảng hở tối thiểu chống xây chồng công trình
+pub const BUILDING_MINERAL_CLEARANCE: f32 = 55.0; // Khoảng cách tối thiểu tới mỏ khoáng sản
+
 // === NGHIÊN CỨU ĐA NHÁNH CÔNG NGHỆ ===
 pub const MAX_CONCURRENT_RESEARCH_PER_BRANCH: usize = 1; // 1 công nghệ mỗi nhánh cùng lúc
 pub const MAX_TOTAL_CONCURRENT_RESEARCH: usize = 4; // Tối đa 4 nhánh chạy đồng thời

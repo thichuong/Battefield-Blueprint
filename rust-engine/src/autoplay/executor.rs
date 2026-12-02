@@ -588,6 +588,9 @@ pub fn try_team_auto_build(
     wx: f32,
     wy: f32,
 ) -> bool {
+    if crate::simulation::validate_building_placement(engine, team, b_type, wx, wy).is_err() {
+        return false;
+    }
     let (cost_min, cost_en) = engine.config.get_building_cost(b_type);
     let eco = engine.team_eco_mut(team);
     if eco.minerals < cost_min || eco.energy < cost_en {

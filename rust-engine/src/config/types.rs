@@ -24,6 +24,10 @@ pub struct UnitStatsConfig {
     pub percent_max_hp_dps: f32,
 }
 
+fn default_territory_radius() -> f32 {
+    super::constants::TERRITORY_RADIUS_STANDARD
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct BuildingStatsConfig {
     pub name: String,
@@ -46,6 +50,8 @@ pub struct BuildingStatsConfig {
     pub turret_cooldown: f32,
     pub turret_damage_type: DamageType,
     pub turret_projectile_speed: f32,
+    #[serde(default = "default_territory_radius")]
+    pub territory_radius: f32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

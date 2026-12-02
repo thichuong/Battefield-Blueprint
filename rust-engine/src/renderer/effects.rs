@@ -342,15 +342,42 @@ pub fn render_build_ghost(engine: &GameEngine, b_type: BuildingType) {
     let (wx, wy) = engine.screen_to_world(engine.mouse_screen_x, engine.mouse_screen_y);
     let (w, h) = engine.config.get_building_dimensions(b_type);
 
+    let placement_ok =
+        crate::simulation::validate_building_placement(engine, Team::Player, b_type, wx, wy)
+            .is_ok();
+    let (cost_min, cost_en) = engine.config.get_building_cost(b_type);
+    let can_afford = engine.player_eco.minerals >= cost_min && engine.player_eco.energy >= cost_en;
+    let is_valid = placement_ok && can_afford;
+
+    let stroke_color = if is_valid {
+        engine.config.render.player_color.as_str()
+    } else {
+        "#ef4444"
+    };
+    let fill_color = if is_valid {
+        "rgba(0, 229, 255, 0.25)"
+    } else {
+        "rgba(239, 68, 68, 0.25)"
+    };
+
     let bx = (wx - w * 0.5) as f64;
     let by = (wy - h * 0.5) as f64;
 
-    ctx.set_fill_style_str("rgba(0, 229, 255, 0.25)");
+    ctx.set_fill_style_str(fill_color);
     ctx.fill_rect(bx, by, w as f64, h as f64);
 
-    ctx.set_stroke_style_str(&engine.config.render.player_color);
+    ctx.set_stroke_style_str(stroke_color);
     ctx.set_line_width(2.0);
     ctx.stroke_rect(bx, by, w as f64, h as f64);
+
+    if !is_valid {
+        ctx.begin_path();
+        ctx.move_to(bx + 4.0, by + 4.0);
+        ctx.line_to(bx + w as f64 - 4.0, by + h as f64 - 4.0);
+        ctx.move_to(bx + w as f64 - 4.0, by + 4.0);
+        ctx.line_to(bx + 4.0, by + h as f64 - 4.0);
+        ctx.stroke();
+    }
 
     // Vẽ hình 2D tĩnh bóng mờ
     draw_building_graphic(
@@ -360,16 +387,36 @@ pub fn render_build_ghost(engine: &GameEngine, b_type: BuildingType) {
         wy as f64,
         w as f64,
         h as f64,
-        &engine.config.render.player_color,
+        stroke_color,
     );
 
     // Tên công trình bên dưới ghost (căn giữa chuẩn xác)
     ctx.set_font("bold 10px monospace");
     ctx.set_text_align("center");
-    ctx.set_fill_style_str(&engine.config.render.player_color);
+    ctx.set_fill_style_str(stroke_color);
     let ghost_title = engine.config.get_building_short_name(b_type);
     let _ = ctx.fill_text(ghost_title, wx as f64, by + (h as f64) + 13.0);
     ctx.set_text_align("left");
+
+    // Hiển thị vòng tròn phạm vi lãnh thổ dự kiến mà công trình sẽ mở sau khi xây xong
+    let territory_r = engine.config.get_building_territory_radius(b_type);
+    if territory_r > 0.0 {
+        ctx.set_stroke_style_str(if is_valid {
+            "rgba(16, 185, 129, 0.55)"
+        } else {
+            "rgba(239, 68, 68, 0.35)"
+        });
+        ctx.set_line_width(1.5);
+        ctx.begin_path();
+        let _ = ctx.arc(
+            wx as f64,
+            wy as f64,
+            territory_r as f64,
+            0.0,
+            std::f64::consts::PI * 2.0,
+        );
+        ctx.stroke();
+    }
 
     // Hiển thị vòng tròn tầm bắn của công trình khi đang đặt móng
     let range = engine
@@ -378,7 +425,11 @@ pub fn render_build_ghost(engine: &GameEngine, b_type: BuildingType) {
         .map(|c| c.turret_range)
         .unwrap_or(0.0);
     if range > 0.0 {
-        ctx.set_stroke_style_str("rgba(0, 229, 255, 0.4)");
+        ctx.set_stroke_style_str(if is_valid {
+            "rgba(0, 229, 255, 0.4)"
+        } else {
+            "rgba(239, 68, 68, 0.35)"
+        });
         ctx.set_line_width(1.5);
         ctx.begin_path();
         let _ = ctx.arc(
@@ -398,13 +449,16 @@ pub fn render_floating_texts_ctx(engine: &GameEngine, ctx: &CanvasRenderingConte
         if !engine.camera.is_point_visible(ft.x, ft.y, 40.0) {
             continue;
         }
-        if !engine.fog.is_visible(ft.x, ft.y) {
+        if ft.color != "#ef4444" && !engine.fog.is_visible(ft.x, ft.y) {
             continue;
         }
         let (sx, sy) = engine.world_to_screen(ft.x, ft.y);
-        let alpha = (ft.lifetime / ft.max_lifetime).clamp(0.0, 1.0);
-        ctx.set_fill_style_str(&format!("rgba(0, 229, 255, {})", alpha));
+        let alpha = (ft.lifetime / ft.max_lifetime.max(0.01)).clamp(0.0, 1.0);
+        ctx.save();
+        ctx.set_global_alpha(alpha as f64);
+        ctx.set_fill_style_str(&ft.color);
         let _ = ctx.fill_text(&ft.text, sx as f64 - 16.0, sy as f64);
+        ctx.restore();
     }
 }
 

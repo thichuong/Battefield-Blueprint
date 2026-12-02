@@ -144,6 +144,20 @@ class ProceduralAudioEngine {
           });
           break;
         }
+        case 'error': {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(190, now);
+          osc.frequency.exponentialRampToValueAtTime(95, now + 0.12);
+          gain.gain.setValueAtTime(0.28, now);
+          gain.gain.linearRampToValueAtTime(0.005, now + 0.12);
+          osc.connect(gain);
+          gain.connect(masterGain);
+          osc.start(now);
+          osc.stop(now + 0.13);
+          break;
+        }
       }
     } catch (e) {
       console.warn('Audio error:', e);

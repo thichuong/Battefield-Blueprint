@@ -304,6 +304,7 @@ impl Default for GameConfig {
                 turret_cooldown: 1.0,
                 turret_damage_type: DamageType::Physical,
                 turret_projectile_speed: 900.0,
+                territory_radius: super::constants::TERRITORY_RADIUS_COMMAND_CENTER,
             },
         );
 
@@ -332,6 +333,7 @@ impl Default for GameConfig {
                 turret_cooldown: 0.0,
                 turret_damage_type: DamageType::Physical,
                 turret_projectile_speed: 900.0,
+                territory_radius: super::constants::TERRITORY_RADIUS_STANDARD,
             },
         );
 
@@ -360,6 +362,7 @@ impl Default for GameConfig {
                 turret_cooldown: 0.0,
                 turret_damage_type: DamageType::Physical,
                 turret_projectile_speed: 900.0,
+                territory_radius: super::constants::TERRITORY_RADIUS_STANDARD,
             },
         );
 
@@ -388,6 +391,7 @@ impl Default for GameConfig {
                 turret_cooldown: 0.0,
                 turret_damage_type: DamageType::Physical,
                 turret_projectile_speed: 900.0,
+                territory_radius: super::constants::TERRITORY_RADIUS_STANDARD,
             },
         );
 
@@ -416,6 +420,7 @@ impl Default for GameConfig {
                 turret_cooldown: 1.0,
                 turret_damage_type: DamageType::Energy,
                 turret_projectile_speed: 900.0,
+                territory_radius: super::constants::TERRITORY_RADIUS_STANDARD,
             },
         );
 
@@ -444,6 +449,7 @@ impl Default for GameConfig {
                 turret_cooldown: 0.0,
                 turret_damage_type: DamageType::Physical,
                 turret_projectile_speed: 900.0,
+                territory_radius: super::constants::TERRITORY_RADIUS_STANDARD,
             },
         );
 

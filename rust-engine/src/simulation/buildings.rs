@@ -3,6 +3,133 @@ use crate::config::BuildingStatsConfig;
 use crate::resources::TechTreeState;
 use crate::GameEngine;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildPlacementError {
+    OutOfBounds,
+    OverlapsBuilding,
+    OverlapsObstacle,
+    OverlapsMineral,
+    OutsideAlliedTerritory,
+    InsideHostileTerritory,
+}
+
+impl BuildPlacementError {
+    pub fn message(self) -> &'static str {
+        match self {
+            BuildPlacementError::OutOfBounds => "Ngoài phạm vi bản đồ!",
+            BuildPlacementError::OverlapsBuilding => "Không thể xây chồng lên công trình!",
+            BuildPlacementError::OverlapsObstacle => "Vướng vật cản địa hình!",
+            BuildPlacementError::OverlapsMineral => "Quá gần mỏ khoáng sản!",
+            BuildPlacementError::OutsideAlliedTerritory => "Chỉ xây được trong lãnh thổ phe ta!",
+            BuildPlacementError::InsideHostileTerritory => "Không thể xây trong lãnh thổ địch!",
+        }
+    }
+}
+
+/// Xác định phe (faction) sở hữu lãnh thổ tại tọa độ (wx, wy).
+/// Chỉ các công trình đã xây xong (`build_progress >= 1.0`) và còn sống (`hp > 0.0`) mới tạo lãnh thổ.
+/// Khi nhiều lãnh thổ giao nhau, công trình có khoảng cách chuẩn hóa (`dist / radius`) nhỏ nhất sẽ chiếm quyền.
+pub fn get_territory_owner_at(engine: &GameEngine, wx: f32, wy: f32) -> Option<u8> {
+    let mut best_norm_dist = f32::INFINITY;
+    let mut best_faction: Option<u8> = None;
+
+    for b in &engine.buildings {
+        if b.hp <= 0.0 || b.build_progress < 1.0 {
+            continue;
+        }
+        let radius = engine.config.get_building_territory_radius(b.building_type);
+        if radius <= 0.0 {
+            continue;
+        }
+        let dx = wx - b.x;
+        let dy = wy - b.y;
+        let dist_sq = dx * dx + dy * dy;
+        if dist_sq <= radius * radius {
+            let norm_dist = dist_sq.sqrt() / radius;
+            if norm_dist < best_norm_dist {
+                best_norm_dist = norm_dist;
+                best_faction = Some(engine.get_faction(b.team));
+            }
+        }
+    }
+
+    best_faction
+}
+
+/// Kiểm tra toàn diện điều kiện đặt công trình (ranh giới map, chống chồng lấn, lãnh thổ).
+pub fn validate_building_placement(
+    engine: &GameEngine,
+    team: Team,
+    b_type: BuildingType,
+    wx: f32,
+    wy: f32,
+) -> Result<(), BuildPlacementError> {
+    let (bw, bh) = engine.config.get_building_dimensions(b_type);
+    let half_w = bw * 0.5;
+    let half_h = bh * 0.5;
+
+    if wx < half_w
+        || wx > crate::map::MAP_WIDTH - half_w
+        || wy < half_h
+        || wy > crate::map::MAP_HEIGHT - half_h
+    {
+        return Err(BuildPlacementError::OutOfBounds);
+    }
+
+    let pad = crate::config::BUILDING_PLACEMENT_PADDING;
+
+    // 1. Không được xây chồng lên bất kỳ công trình nào đang tồn tại (kể cả đang xây)
+    for b in &engine.buildings {
+        if b.hp <= 0.0 {
+            continue;
+        }
+        if (wx - b.x).abs() < (bw + b.width) * 0.5 + pad
+            && (wy - b.y).abs() < (bh + b.height) * 0.5 + pad
+        {
+            return Err(BuildPlacementError::OverlapsBuilding);
+        }
+    }
+
+    // 2. Không đè lên vật cản địa hình
+    for obs in &engine.obstacles {
+        let obs_cx = obs.x + obs.width * 0.5;
+        let obs_cy = obs.y + obs.height * 0.5;
+        if (wx - obs_cx).abs() < (bw + obs.width) * 0.5 + pad
+            && (wy - obs_cy).abs() < (bh + obs.height) * 0.5 + pad
+        {
+            return Err(BuildPlacementError::OverlapsObstacle);
+        }
+    }
+
+    // 3. Không đè lên mỏ khoáng sản
+    let mineral_r_sq =
+        crate::config::BUILDING_MINERAL_CLEARANCE * crate::config::BUILDING_MINERAL_CLEARANCE;
+    for m in &engine.minerals {
+        let dx = wx - m.x;
+        let dy = wy - m.y;
+        if dx * dx + dy * dy < mineral_r_sq {
+            return Err(BuildPlacementError::OverlapsMineral);
+        }
+    }
+
+    // 4. Kiểm tra lãnh thổ:
+    // - CommandCenter: xây được trong vùng trung lập hoặc lãnh thổ bản thân/đồng minh (cấm lãnh thổ địch)
+    // - Các tháp/công trình khác: chỉ xây được trong lãnh thổ bản thân hoặc đồng minh
+    let my_faction = engine.get_faction(team);
+    let owner = get_territory_owner_at(engine, wx, wy);
+    if b_type == BuildingType::CommandCenter {
+        if let Some(owner_faction) = owner {
+            if owner_faction != my_faction {
+                return Err(BuildPlacementError::InsideHostileTerritory);
+            }
+        }
+    } else if owner != Some(my_faction) {
+        return Err(BuildPlacementError::OutsideAlliedTerritory);
+    }
+
+    Ok(())
+}
+
 pub fn calculate_building_construction_step(
     build_progress: f32,
     under_attack_timer: f32,

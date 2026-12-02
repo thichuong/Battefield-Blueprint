@@ -210,3 +210,32 @@ fn test_get_team_color_matches_eight_players() {
         assert!(team_colors.insert(stroke), "Trùng màu team: {}", stroke);
     }
 }
+
+#[test]
+fn test_building_territory_radius_configurable_per_building() {
+    let mut cfg = GameConfig::default();
+    assert_eq!(
+        cfg.get_building_territory_radius(BuildingType::CommandCenter),
+        550.0
+    );
+    assert_eq!(
+        cfg.get_building_territory_radius(BuildingType::TurretTower),
+        220.0
+    );
+
+    if let Some(b) = cfg.buildings.get_mut("TurretTower") {
+        b.territory_radius = 310.0;
+    }
+    if let Some(b) = cfg.buildings.get_mut("SupplyDepot") {
+        b.territory_radius = 150.0;
+    }
+
+    assert_eq!(
+        cfg.get_building_territory_radius(BuildingType::TurretTower),
+        310.0
+    );
+    assert_eq!(
+        cfg.get_building_territory_radius(BuildingType::SupplyDepot),
+        150.0
+    );
+}

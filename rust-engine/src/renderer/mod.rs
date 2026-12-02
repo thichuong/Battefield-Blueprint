@@ -230,6 +230,9 @@ pub fn render(engine: &mut GameEngine) {
     // 6.5. Vẽ Vòng ma thuật hư không dưới đất (nằm dưới chân công trình và lính)
     render_magic_circles(engine);
 
+    // 6.8. Vẽ Ranh giới lãnh thổ các công trình đã xây xong (luôn hiển thị)
+    render_territory_borders(engine);
+
     // 7. Vẽ Công trình
     render_buildings(engine);
 

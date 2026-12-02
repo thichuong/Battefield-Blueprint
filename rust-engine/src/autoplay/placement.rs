@@ -124,6 +124,18 @@ pub fn find_defense_line_spot_for_team(
             continue;
         }
 
+        if crate::simulation::validate_building_placement(
+            engine,
+            team,
+            BuildingType::TurretTower,
+            sx,
+            sy,
+        )
+        .is_err()
+        {
+            continue;
+        }
+
         return Some((sx, sy));
     }
 
@@ -214,6 +226,17 @@ pub fn find_team_build_spot(
                 if collides_obs {
                     continue;
                 }
+                if crate::simulation::validate_building_placement(
+                    engine,
+                    team,
+                    BuildingType::CommandCenter,
+                    cand_x,
+                    cand_y,
+                )
+                .is_err()
+                {
+                    continue;
+                }
 
                 return Some((cand_x, cand_y));
             }
@@ -223,7 +246,12 @@ pub fn find_team_build_spot(
     let mut team_ccs: Vec<&crate::components::Building> = engine
         .buildings
         .iter()
-        .filter(|b| b.team == team && b.building_type == BuildingType::CommandCenter)
+        .filter(|b| {
+            b.team == team
+                && b.building_type == BuildingType::CommandCenter
+                && b.hp > 0.0
+                && b.build_progress >= 1.0
+        })
         .collect();
 
     team_ccs.sort_by_key(|b| std::cmp::Reverse(b.id));
@@ -231,31 +259,57 @@ pub fn find_team_build_spot(
     let default_pos = engine.base_pos(team);
     let newest_cc_pos = team_ccs.first().map(|b| (b.x, b.y)).unwrap_or(default_pos);
 
-    let mut anchors = Vec::new();
-    anchors.push(newest_cc_pos);
+    let mut anchors: Vec<(f32, f32, f32)> = Vec::new();
+    for cc in &team_ccs {
+        let r = engine.config.get_building_territory_radius(cc.building_type);
+        if r > 0.0 {
+            anchors.push((cc.x, cc.y, r));
+        }
+    }
 
     for b in &engine.buildings {
-        if b.team == team && b.building_type != BuildingType::CommandCenter {
-            let dist_sq = (b.x - newest_cc_pos.0).powi(2) + (b.y - newest_cc_pos.1).powi(2);
-            if dist_sq < 600.0_f32.powi(2) {
-                anchors.push((b.x, b.y));
+        if b.team == team
+            && b.building_type != BuildingType::CommandCenter
+            && b.hp > 0.0
+            && b.build_progress >= 1.0
+        {
+            let r = engine.config.get_building_territory_radius(b.building_type);
+            if r > 0.0 {
+                let dist_sq = (b.x - newest_cc_pos.0).powi(2) + (b.y - newest_cc_pos.1).powi(2);
+                if dist_sq < 600.0_f32.powi(2) && !anchors.iter().any(|a| a.0 == b.x && a.1 == b.y)
+                {
+                    anchors.push((b.x, b.y, r));
+                }
             }
         }
     }
 
-    for cc in team_ccs.iter().skip(1) {
-        anchors.push((cc.x, cc.y));
-    }
-
     for b in &engine.buildings {
-        if b.team == team && !anchors.contains(&(b.x, b.y)) {
-            anchors.push((b.x, b.y));
+        if b.team == team && b.hp > 0.0 && b.build_progress >= 1.0 {
+            let r = engine.config.get_building_territory_radius(b.building_type);
+            if r > 0.0 && !anchors.iter().any(|a| a.0 == b.x && a.1 == b.y) {
+                anchors.push((b.x, b.y, r));
+            }
         }
     }
 
-    for (a_idx, anchor) in anchors.iter().enumerate() {
-        let dy: f32 = (crate::map::MAP_HEIGHT * 0.5) - anchor.1;
-        let dx: f32 = (crate::map::MAP_WIDTH * 0.5) - anchor.0;
+    // Dự phòng: tìm trong lãnh thổ đồng minh đã hoàn tất nếu khu vực của bản thân đã kín chỗ
+    for b in &engine.buildings {
+        if b.team != team
+            && engine.are_allies(team, b.team)
+            && b.hp > 0.0
+            && b.build_progress >= 1.0
+        {
+            let r = engine.config.get_building_territory_radius(b.building_type);
+            if r > 0.0 && !anchors.iter().any(|a| a.0 == b.x && a.1 == b.y) {
+                anchors.push((b.x, b.y, r));
+            }
+        }
+    }
+
+    for &(anchor_x, anchor_y, anchor_radius) in &anchors {
+        let dy: f32 = (crate::map::MAP_HEIGHT * 0.5) - anchor_y;
+        let dx: f32 = (crate::map::MAP_WIDTH * 0.5) - anchor_x;
         let to_center_ang = dy.atan2(dx);
         let angle_bias = match b_type {
             BuildingType::TurretTower => Some(to_center_ang + 0.1),
@@ -265,7 +319,7 @@ pub fn find_team_build_spot(
         };
 
         let mut current_radius = 80.0;
-        let max_radius = if a_idx == 0 { 1400.0 } else { 550.0 };
+        let max_radius = anchor_radius;
         let radius_step = 65.0;
 
         while current_radius <= max_radius {
@@ -283,8 +337,8 @@ pub fn find_team_build_spot(
                     (i as f32) * (std::f32::consts::PI * 2.0 / num_angles as f32)
                 };
 
-                let cand_x = anchor.0 + current_radius * angle.cos();
-                let cand_y = anchor.1 + current_radius * angle.sin();
+                let cand_x = anchor_x + current_radius * angle.cos();
+                let cand_y = anchor_y + current_radius * angle.sin();
 
                 if !(120.0..=(crate::map::MAP_WIDTH - 120.0)).contains(&cand_x)
                     || !(120.0..=(crate::map::MAP_HEIGHT - 120.0)).contains(&cand_y)
@@ -326,6 +380,14 @@ pub fn find_team_build_spot(
                     engine.get_faction(team),
                 );
                 if collides_enemies {
+                    continue;
+                }
+
+                if crate::simulation::validate_building_placement(
+                    engine, team, b_type, cand_x, cand_y,
+                )
+                .is_err()
+                {
                     continue;
                 }
 

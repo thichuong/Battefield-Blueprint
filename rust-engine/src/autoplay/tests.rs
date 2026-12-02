@@ -278,3 +278,53 @@ fn test_research_tech_full_tree_fallback() {
         "focused_laser"
     );
 }
+
+#[test]
+fn test_autoplay_respects_territory_constraints() {
+    let mut engine = GameEngine::new_headless();
+    engine.player_eco.minerals = 2000.0;
+    engine.player_eco.energy = 2000.0;
+
+    // Đặt hàng rào TurretDefenseLine xa tít ở vùng trung lập (2400, 2400) -> không thể xây tháp ở đó
+    let far_line = TurretDefenseLine {
+        enabled: true,
+        p1: (2300.0, 2400.0),
+        p2: (2500.0, 2400.0),
+        spacing: 90.0,
+        rows: 1,
+        row_spacing: 80.0,
+    };
+    assert_eq!(
+        find_defense_line_spot_for_team(&engine, Team::Player, &far_line),
+        None
+    );
+
+    // Tuyến phòng thủ mặc định quanh Player CC (550, 4250) phải tìm được điểm hợp lệ trong lãnh thổ
+    let default_line = TurretDefenseLine::default();
+    let spot = find_defense_line_spot_for_team(&engine, Team::Player, &default_line)
+        .expect("Default defense line should have valid spot inside CC territory");
+    assert!(crate::simulation::validate_building_placement(
+        &engine,
+        Team::Player,
+        BuildingType::TurretTower,
+        spot.0,
+        spot.1
+    )
+    .is_ok());
+
+    // try_team_auto_build phải từ chối vị trí ngoài lãnh thổ hoặc chồng lấn
+    assert!(!try_team_auto_build(
+        &mut engine,
+        Team::Player,
+        BuildingType::TurretTower,
+        2400.0,
+        2400.0
+    ));
+    assert!(!try_team_auto_build(
+        &mut engine,
+        Team::Player,
+        BuildingType::SupplyDepot,
+        550.0,
+        4250.0
+    ));
+}

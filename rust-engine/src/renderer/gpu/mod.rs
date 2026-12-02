@@ -441,6 +441,20 @@ impl WgpuRenderer {
             );
         }
 
+        // 3.3.5. Ranh giới lãnh thổ hợp nhất của các công trình đã xây xong (luôn hiển thị)
+        let in_build_mode = engine.build_mode.is_some();
+        let territory_alpha = if in_build_mode { 0.50 } else { 0.24 };
+        let territory_thickness = if in_build_mode { 2.0 } else { 1.4 };
+        crate::renderer::buildings::for_each_territory_perimeter_segment(
+            engine,
+            |team_idx, p1, p2| {
+                let base_col = PLAYER_LASER_COLORS[team_idx.min(7)];
+                let col = [base_col[0], base_col[1], base_col[2], territory_alpha];
+                self.sprite_batch
+                    .push_line(p1, p2, territory_thickness, col, white_uv);
+            },
+        );
+
         // 3.4. Công trình (Buildings)
         for b in &engine.buildings {
             if !engine.camera.is_rect_visible(
@@ -1071,32 +1085,94 @@ impl WgpuRenderer {
             let (wx, wy) = engine.screen_to_world(engine.mouse_screen_x, engine.mouse_screen_y);
             let (gw, gh) = engine.config.get_building_dimensions(b_type);
 
+            let placement_ok = crate::simulation::validate_building_placement(
+                engine,
+                Team::Player,
+                b_type,
+                wx,
+                wy,
+            )
+            .is_ok();
+            let (cost_min, cost_en) = engine.config.get_building_cost(b_type);
+            let can_afford =
+                engine.player_eco.minerals >= cost_min && engine.player_eco.energy >= cost_en;
+            let is_valid = placement_ok && can_afford;
+
+            let sprite_tint = if is_valid {
+                [0.0, 0.9, 1.0, 0.65]
+            } else {
+                [0.95, 0.25, 0.25, 0.65]
+            };
+            let box_fill = if is_valid {
+                [0.0, 0.8, 1.0, 0.2]
+            } else {
+                [0.95, 0.2, 0.2, 0.22]
+            };
+            let box_stroke = if is_valid {
+                [0.0, 0.9, 1.0, 0.85]
+            } else {
+                [0.95, 0.25, 0.25, 0.9]
+            };
+
             let b_type_idx = b_type as usize;
             if b_type_idx < self.atlas.building_uvs.len() {
                 let uv = &self.atlas.building_uvs[b_type_idx][0];
                 let sw = gw + 20.0;
                 let sh = gh + 30.0;
-                // Bóng mờ màu xanh blueprint của chính công trình
+                // Bóng mờ blueprint của chính công trình
                 self.sprite_batch.push(
                     [wx, wy + 10.0],
                     [sw, sh],
                     uv.min,
                     uv.max,
-                    [0.0, 0.9, 1.0, 0.65],
+                    sprite_tint,
                     0.0,
                 );
             }
 
             // Khung giới hạn đặt móng
             self.sprite_batch
-                .push_rect([wx, wy], [gw, gh], [0.0, 0.8, 1.0, 0.2], white_uv);
-            self.sprite_batch.push_stroke_rect(
-                [wx, wy],
-                [gw, gh],
-                2.0,
-                [0.0, 0.9, 1.0, 0.85],
-                white_uv,
-            );
+                .push_rect([wx, wy], [gw, gh], box_fill, white_uv);
+            self.sprite_batch
+                .push_stroke_rect([wx, wy], [gw, gh], 2.0, box_stroke, white_uv);
+
+            if !is_valid {
+                let hw = gw * 0.5 - 4.0;
+                let hh = gh * 0.5 - 4.0;
+                self.sprite_batch.push_line(
+                    [wx - hw, wy - hh],
+                    [wx + hw, wy + hh],
+                    2.0,
+                    box_stroke,
+                    white_uv,
+                );
+                self.sprite_batch.push_line(
+                    [wx + hw, wy - hh],
+                    [wx - hw, wy + hh],
+                    2.0,
+                    box_stroke,
+                    white_uv,
+                );
+            }
+
+            // Hiển thị vòng lãnh thổ dự kiến mà công trình sẽ mở sau khi xây xong
+            let territory_r = engine.config.get_building_territory_radius(b_type);
+            if territory_r > 0.0 {
+                let t_col = if is_valid {
+                    [0.06, 0.73, 0.51, 0.55]
+                } else {
+                    [0.95, 0.25, 0.25, 0.35]
+                };
+                self.sprite_batch.push_circle_stroke(
+                    [wx, wy],
+                    territory_r,
+                    territory_r,
+                    1.5,
+                    t_col,
+                    48,
+                    white_uv,
+                );
+            }
 
             // Hiển thị vòng tầm bắn nếu có
             let range = engine
@@ -1105,12 +1181,17 @@ impl WgpuRenderer {
                 .map(|c| c.turret_range)
                 .unwrap_or(0.0);
             if range > 0.0 {
+                let r_col = if is_valid {
+                    [0.0, 0.9, 1.0, 0.5]
+                } else {
+                    [0.95, 0.25, 0.25, 0.35]
+                };
                 self.sprite_batch.push_circle_stroke(
                     [wx, wy],
                     range,
                     range,
                     1.5,
-                    [0.0, 0.9, 1.0, 0.5],
+                    r_col,
                     36,
                     white_uv,
                 );
