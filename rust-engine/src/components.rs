@@ -117,6 +117,9 @@ pub enum UnitType {
     VoidWarlock = 7,       // Ma thuật - Hắc ám: Vu sư hư không, cầu ma thuật bộc phá
     BehemothTitan = 8,     // Quái vật - Khổng lồ: Chiến thú titan dậm chấn động
     AcidBaneling = 9,      // Quái vật - Bọ: Bọ nổ axit cảm tử AoE
+    ForbiddenWarlock = 10, // Ma thuật tối thượng: Cấm chú pháp sư
+    SuperTitan = 11,       // Quái vật tối thượng: Siêu titan
+    BroodQueen = 12,       // Quái vật tối thượng: Bọ nữ hoàng
 }
 
 impl UnitType {
@@ -132,6 +135,9 @@ impl UnitType {
             UnitType::VoidWarlock => 16.0,
             UnitType::BehemothTitan => 20.0,
             UnitType::AcidBaneling => 6.0,
+            UnitType::ForbiddenWarlock => 24.0,
+            UnitType::SuperTitan => 28.0,
+            UnitType::BroodQueen => 18.0,
         }
     }
 
@@ -147,6 +153,9 @@ impl UnitType {
             UnitType::VoidWarlock => (200.0, 120.0),
             UnitType::BehemothTitan => (250.0, 100.0),
             UnitType::AcidBaneling => (60.0, 30.0),
+            UnitType::ForbiddenWarlock => (320.0, 220.0),
+            UnitType::SuperTitan => (450.0, 200.0),
+            UnitType::BroodQueen => (280.0, 180.0),
         }
     }
 
@@ -162,6 +171,9 @@ impl UnitType {
             UnitType::VoidWarlock => "WARLOCK",
             UnitType::BehemothTitan => "TITAN",
             UnitType::AcidBaneling => "BANELING",
+            UnitType::ForbiddenWarlock => "FORBIDDEN",
+            UnitType::SuperTitan => "SUPERTITAN",
+            UnitType::BroodQueen => "QUEEN",
         }
     }
 
@@ -177,6 +189,9 @@ impl UnitType {
             UnitType::VoidWarlock => "200M 120E",
             UnitType::BehemothTitan => "250M 100E",
             UnitType::AcidBaneling => "60M 30E",
+            UnitType::ForbiddenWarlock => "320M 220E",
+            UnitType::SuperTitan => "450M 200E",
+            UnitType::BroodQueen => "280M 180E",
         }
     }
 
@@ -192,6 +207,9 @@ impl UnitType {
             UnitType::VoidWarlock => "VOID // SHADOW WARLOCK",
             UnitType::BehemothTitan => "BEHEMOTH // TITAN",
             UnitType::AcidBaneling => "SWARM // ACID BANELING",
+            UnitType::ForbiddenWarlock => "ARCHMAGE // FORBIDDEN WARLOCK",
+            UnitType::SuperTitan => "APEX // SUPER TITAN",
+            UnitType::BroodQueen => "SWARM // BROOD QUEEN",
         }
     }
 
@@ -200,14 +218,17 @@ impl UnitType {
             // Tier 0: Tuyến đầu / Chống chịu / Tiên phong / Cảm tử
             UnitType::Vanguard
             | UnitType::BehemothTitan
+            | UnitType::SuperTitan
             | UnitType::ShockTrooper
             | UnitType::AcidBaneling => 0,
             // Tier 1: Trung tuyến / Cận chiến tầm trung / Xạ thủ
             UnitType::Rifleman | UnitType::TaoistSwordmaster => 1,
-            // Tier 2: Hậu tuyến / Pháo binh / Pháp sư / Thợ mỏ
+            // Tier 2: Hậu tuyến / Pháo binh / Pháp sư / Thợ mỏ / Bọ nữ hoàng
             UnitType::LaserMarksman
             | UnitType::DarkRocketeer
             | UnitType::VoidWarlock
+            | UnitType::ForbiddenWarlock
+            | UnitType::BroodQueen
             | UnitType::Engineer => 2,
         }
     }
@@ -309,10 +330,13 @@ pub enum BuildingType {
     Barracks = 3,        // Trại huấn luyện lính
     TurretTower = 4,     // Tháp pháo phòng thủ tự động
     EnergyConverter = 5, // Trạm chuyển hóa năng lượng thành vàng
+    Warship = 6,         // Khoa học tối thượng: Chiến hạm (Công trình di chuyển, đẻ lính Khoa học, bắn Rocket)
+    LaserArtillery = 7,  // Khoa học tối thượng: Xe pháo lazer (Công trình di chuyển, bắn tia laser + Khiên)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub enum UnitOrder {
+    #[default]
     Idle,
     MoveTo {
         x: f32,
@@ -404,6 +428,20 @@ pub struct Unit {
     pub hit_flash_timer: f32,
     #[serde(default)]
     pub anim_state: UnitAnimState,
+    #[serde(default)]
+    pub cultivation_realm: u8, // 0=Base, 1=Nguyên Anh, 2=Hóa Thần, 3=Độ Kiếp
+    #[serde(default)]
+    pub cast_timer: f32, // Bộ đếm niệm phép 2s của Cấm Chú Pháp Sư
+    #[serde(default)]
+    pub cast_target: Option<(f32, f32)>,
+    #[serde(default)]
+    pub spawn_timer: f32, // Bộ đếm đẻ AcidBaneling của Bọ Nữ Hoàng
+    #[serde(default)]
+    pub tremor_timer: f32, // Bộ đếm dậm chấn động khi Siêu Titan di chuyển
+}
+
+fn default_facing_right() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -413,6 +451,10 @@ pub struct Building {
     pub building_type: BuildingType,
     pub x: f32,
     pub y: f32,
+    #[serde(default)]
+    pub prev_x: f32,
+    #[serde(default)]
+    pub prev_y: f32,
     pub width: f32,
     pub height: f32,
     pub hp: f32,
@@ -430,6 +472,27 @@ pub struct Building {
     pub training_timer: f32,
     #[serde(default)]
     pub hit_flash_timer: f32,
+    // Thuộc tính cho công trình di chuyển được & công trình tối thượng
+    #[serde(default)]
+    pub speed: f32,
+    #[serde(default = "default_facing_right")]
+    pub facing_right: bool,
+    #[serde(default)]
+    pub order: UnitOrder,
+    #[serde(default)]
+    pub shield: f32,
+    #[serde(default)]
+    pub max_shield: f32,
+    #[serde(default)]
+    pub shield_timer: f32,
+    #[serde(default)]
+    pub laser_target_id: Option<(u32, bool)>,
+    #[serde(default)]
+    pub laser_stacks: u32,
+    #[serde(default)]
+    pub last_attack_pos: Option<(f32, f32)>,
+    #[serde(default)]
+    pub spawn_timer: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -546,6 +609,8 @@ pub struct Projectile {
     pub visual: ProjectileVisual,
     #[serde(default)]
     pub angle: f32,
+    #[serde(default)]
+    pub shooter_id: Option<u32>,
 }
 
 fn default_mult_one() -> f32 {
@@ -570,6 +635,20 @@ pub struct MagicCircle {
     pub damage_pct_per_sec: f32,
     #[serde(default = "default_arcane")]
     pub damage_type: DamageType,
+    #[serde(default)]
+    pub caster_id: Option<u32>,
+    #[serde(default)]
+    pub is_forbidden: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ShockwaveEffect {
+    pub x: f32,
+    pub y: f32,
+    pub max_radius: f32,
+    pub lifetime: f32,
+    pub max_lifetime: f32,
+    pub color: ParticleColor,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

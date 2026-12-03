@@ -37,6 +37,9 @@ pub enum ReactToEngineCommand {
     SetFormation {
         formation: String,
     },
+    ChooseSpecialization {
+        path: String,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

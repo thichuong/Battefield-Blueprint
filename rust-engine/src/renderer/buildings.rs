@@ -10,26 +10,31 @@ pub fn render_buildings(engine: &GameEngine) {
         None => return,
     };
 
+    let alpha = engine.render_alpha;
     for b in &engine.buildings {
+        let draw_x = b.prev_x + (b.x - b.prev_x) * alpha;
+        let draw_y = b.prev_y + (b.y - b.prev_y) * alpha;
         let bw = b.width;
         let bh = b.height;
-        let bx_f32 = b.x - bw * 0.5;
-        let by_f32 = b.y - bh * 0.5;
+        let bx_f32 = draw_x - bw * 0.5;
+        let by_f32 = draw_y - bh * 0.5;
         if !engine.camera.is_rect_visible(bx_f32, by_f32, bw, bh, 50.0) {
             continue;
         }
 
-        let is_visible = engine.are_allies(Team::Player, b.team) || engine.fog.is_visible(b.x, b.y);
+        let is_visible =
+            engine.are_allies(Team::Player, b.team) || engine.fog.is_visible(draw_x, draw_y);
         if !is_visible {
             continue;
         }
 
-        let is_selected = engine.selected_building_id == Some(b.id);
+        let is_selected = engine.selected_building_id == Some(b.id)
+            || engine.selected_movable_building_ids.contains(&b.id);
         let is_hit_flash = b.hit_flash_timer > 0.0;
         let color_idx = get_color_index(b.team, is_hit_flash);
 
-        let bx = (b.x - b.width * 0.5) as f64;
-        let by = (b.y - b.height * 0.5) as f64;
+        let bx = (draw_x - b.width * 0.5) as f64;
+        let by = (draw_y - b.height * 0.5) as f64;
         let bw = b.width as f64;
         let bh = b.height as f64;
 
@@ -71,8 +76,8 @@ pub fn render_buildings(engine: &GameEngine) {
             draw_building_graphic(
                 ctx,
                 b.building_type,
-                b.x as f64,
-                b.y as f64,
+                draw_x as f64,
+                draw_y as f64,
                 bw,
                 bh,
                 color_neon,
@@ -83,8 +88,31 @@ pub fn render_buildings(engine: &GameEngine) {
             ctx.set_text_align("center");
             ctx.set_fill_style_str(color_neon);
             let title = engine.config.get_building_short_name(b.building_type);
-            let _ = ctx.fill_text(title, b.x as f64, by + bh + 13.0);
+            let _ = ctx.fill_text(title, draw_x as f64, by + bh + 13.0);
             ctx.set_text_align("left");
+        }
+
+        // Tia laser liên tục cho LaserArtillery
+        if b.building_type == BuildingType::LaserArtillery {
+            if let Some((tx, ty)) = b.last_attack_pos {
+                let flip = if b.facing_right { 1.0 } else { -1.0 };
+                let gx = draw_x as f64 + 22.0 * flip;
+                let gy = draw_y as f64 - 6.0;
+                let stacks = b.laser_stacks.min(25) as f64;
+                let beam_w = 2.0 + stacks * 0.30;
+                ctx.set_stroke_style_str("#06b6d4");
+                ctx.set_line_width(beam_w + 2.0);
+                ctx.begin_path();
+                ctx.move_to(gx, gy);
+                ctx.line_to(tx as f64, ty as f64);
+                ctx.stroke();
+                ctx.set_stroke_style_str("#ffffff");
+                ctx.set_line_width(beam_w * 0.65);
+                ctx.begin_path();
+                ctx.move_to(gx, gy);
+                ctx.line_to(tx as f64, ty as f64);
+                ctx.stroke();
+            }
         }
 
         // Viền chọn highlight nếu được chọn
@@ -101,8 +129,8 @@ pub fn render_buildings(engine: &GameEngine) {
                 ctx.set_line_width(1.5);
                 ctx.begin_path();
                 let _ = ctx.arc(
-                    b.x as f64,
-                    b.y as f64,
+                    draw_x as f64,
+                    draw_y as f64,
                     range as f64,
                     0.0,
                     std::f64::consts::PI * 2.0,
@@ -111,7 +139,7 @@ pub fn render_buildings(engine: &GameEngine) {
             }
         }
 
-        // Thanh tiến độ xây dựng hoặc Thanh máu
+        // Thanh tiến độ xây dựng hoặc Thanh máu + Khiên
         if b.build_progress < 1.0 {
             ctx.set_fill_style_str("#334155");
             ctx.fill_rect(bx, by - 12.0, bw, 6.0);
@@ -134,6 +162,14 @@ pub fn render_buildings(engine: &GameEngine) {
             };
             ctx.set_fill_style_str(hp_color);
             ctx.fill_rect(bx, by - 10.0, bw * hp_pct, 5.0);
+
+            if b.max_shield > 0.0 && b.shield > 0.0 {
+                let shield_pct = (b.shield / b.max_shield).clamp(0.0, 1.0) as f64;
+                ctx.set_fill_style_str("#0369a1");
+                ctx.fill_rect(bx, by - 15.0, bw, 3.5);
+                ctx.set_fill_style_str("#38bdf8");
+                ctx.fill_rect(bx, by - 15.0, bw * shield_pct, 3.5);
+            }
         }
 
         // Vòng tròn điểm tập kết (Rally Point)
@@ -141,7 +177,7 @@ pub fn render_buildings(engine: &GameEngine) {
             ctx.set_stroke_style_str("#22c55e");
             ctx.set_line_width(1.0);
             ctx.begin_path();
-            ctx.move_to(b.x as f64, b.y as f64);
+            ctx.move_to(draw_x as f64, draw_y as f64);
             ctx.line_to(b.rally_x as f64, b.rally_y as f64);
             ctx.stroke();
 
@@ -356,6 +392,59 @@ pub fn draw_building_graphic(
             // Tâm năng lượng
             ctx.begin_path();
             let _ = ctx.arc(cx, cy, 3.0, 0.0, std::f64::consts::PI * 2.0);
+            ctx.fill();
+        }
+        BuildingType::Warship => {
+            // 7. Warship: Chiến hạm không gian blueprint - Thân tàu hình thoi nhọn, 2 khoang phóng Rocket & lò phản ứng
+            let hw = bw * 0.44;
+            let hh = bh * 0.34;
+            ctx.begin_path();
+            ctx.move_to(cx + hw, cy);
+            ctx.line_to(cx + hw * 0.35, cy - hh);
+            ctx.line_to(cx - hw * 0.85, cy - hh * 0.8);
+            ctx.line_to(cx - hw, cy);
+            ctx.line_to(cx - hw * 0.85, cy + hh * 0.8);
+            ctx.line_to(cx + hw * 0.35, cy + hh);
+            ctx.close_path();
+            ctx.stroke();
+
+            // Cầu chỉ huy & lõi năng lượng
+            ctx.begin_path();
+            let _ = ctx.arc(cx + hw * 0.1, cy, hh * 0.38, 0.0, std::f64::consts::PI * 2.0);
+            ctx.stroke();
+            ctx.begin_path();
+            let _ = ctx.arc(cx + hw * 0.1, cy, 3.5, 0.0, std::f64::consts::PI * 2.0);
+            ctx.fill();
+
+            // 2 bệ phóng tên lửa bên cánh
+            ctx.set_stroke_style_str("#f97316");
+            ctx.stroke_rect(cx - hw * 0.45, cy - hh * 0.65, 16.0, 7.0);
+            ctx.stroke_rect(cx - hw * 0.45, cy + hh * 0.65 - 7.0, 16.0, 7.0);
+        }
+        BuildingType::LaserArtillery => {
+            // 8. LaserArtillery: Xe pháo laser bánh xích + lăng kính hội tụ + khiên bảo vệ
+            let hw = bw * 0.38;
+            let hh = bh * 0.32;
+            // Hai dải bánh xích
+            ctx.stroke_rect(cx - hw, cy - hh, hw * 2.0, 6.0);
+            ctx.stroke_rect(cx - hw, cy + hh - 6.0, hw * 2.0, 6.0);
+
+            // Tháp pháo bát giác giữa
+            ctx.begin_path();
+            let _ = ctx.arc(cx - 4.0, cy, hh * 0.6, 0.0, std::f64::consts::PI * 2.0);
+            ctx.stroke();
+
+            // Nòng pháo lăng kính laser vươn về phía trước
+            ctx.set_stroke_style_str("#38bdf8");
+            ctx.set_line_width(3.0);
+            ctx.begin_path();
+            ctx.move_to(cx, cy);
+            ctx.line_to(cx + hw * 1.15, cy);
+            ctx.stroke();
+
+            // Lăng kính hội tụ ở đầu nòng
+            ctx.begin_path();
+            let _ = ctx.arc(cx + hw * 1.15, cy, 3.5, 0.0, std::f64::consts::PI * 2.0);
             ctx.fill();
         }
     }

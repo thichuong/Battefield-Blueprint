@@ -52,7 +52,7 @@ pub const SELECTION_PANEL_WIDTH: f32 = 480.0;
 pub const SELECTION_PANEL_HEIGHT: f32 = 180.0;
 
 pub const COMMAND_CARD_WIDTH: f32 = 285.0;
-pub const COMMAND_CARD_HEIGHT: f32 = 180.0;
+pub const COMMAND_CARD_HEIGHT: f32 = 238.0; // 4 hàng x 3 cột = 12 ô (6 + 4*(52 + 6))
 pub const COMMAND_CARD_PADDING: f32 = 6.0;
 pub const COMMAND_CARD_GAP: f32 = 6.0;
 pub const COMMAND_CARD_BTN_WIDTH: f32 = 87.0;

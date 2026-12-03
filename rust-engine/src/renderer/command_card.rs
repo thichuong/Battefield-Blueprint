@@ -3,6 +3,7 @@ use crate::config::{
     COMMAND_CARD_BTN_HEIGHT, COMMAND_CARD_BTN_WIDTH, COMMAND_CARD_FORMATION_BTN_WIDTH,
     COMMAND_CARD_GAP, COMMAND_CARD_HEIGHT, COMMAND_CARD_PADDING, COMMAND_CARD_WIDTH,
 };
+use crate::resources::SpecializationPath;
 use crate::GameEngine;
 use web_sys::CanvasRenderingContext2d;
 
@@ -129,12 +130,48 @@ pub fn render_command_card(engine: &GameEngine, ctx: &CanvasRenderingContext2d, 
             &conv_cost,
         );
 
-        // Hàng 3: Nút đổi đội hình kế tiếp (phím F)
+        // Hàng 3: Công trình tối thượng (khi chọn hướng Khoa học)
+        let is_science =
+            engine.player_tech.chosen_specialization == Some(SpecializationPath::Science);
+        if is_science {
+            let warship_cost = engine
+                .config
+                .get_building_cost_label(BuildingType::Warship);
+            let laser_cost = engine
+                .config
+                .get_building_cost_label(BuildingType::LaserArtillery);
+            let warship_lbl = engine
+                .config
+                .get_building_short_name(BuildingType::Warship);
+            let laser_lbl = engine
+                .config
+                .get_building_short_name(BuildingType::LaserArtillery);
+            draw_hud_button(
+                ctx,
+                x + pad,
+                y + pad + 2.0 * row_step,
+                btn_w,
+                btn_h,
+                warship_lbl,
+                &warship_cost,
+            );
+            draw_hud_button(
+                ctx,
+                x + pad + col_step,
+                y + pad + 2.0 * row_step,
+                btn_w,
+                btn_h,
+                laser_lbl,
+                &laser_cost,
+            );
+        }
+
+        // Hàng 4: Nút đổi đội hình kế tiếp (phím F)
         let cur_form = engine.team_formation(Team::Player);
         draw_hud_button(
             ctx,
             x + pad,
-            y + pad + 2.0 * row_step,
+            y + pad + 3.0 * row_step,
             form_btn_w,
             btn_h,
             &format!("ĐỘI HÌNH [F]: {}", cur_form.button_label()),
@@ -204,7 +241,21 @@ pub fn render_command_card(engine: &GameEngine, ctx: &CanvasRenderingContext2d, 
                         ),
                     ))
                 }
-                6..=8 => Some((
+                6 if is_science => {
+                    let bt = BuildingType::Warship;
+                    let title = engine.config.get_building_name(bt).to_string();
+                    let cost = engine.config.get_building_cost_label(bt);
+                    let desc = engine.config.get_building_description(bt);
+                    Some((title, format!("Giá: {}. {}", cost, desc)))
+                }
+                7 if is_science => {
+                    let bt = BuildingType::LaserArtillery;
+                    let title = engine.config.get_building_name(bt).to_string();
+                    let cost = engine.config.get_building_cost_label(bt);
+                    let desc = engine.config.get_building_description(bt);
+                    Some((title, format!("Giá: {}. {}", cost, desc)))
+                }
+                9..=11 => Some((
                     format!("ĐỘI HÌNH: {}", cur_form.display_name()),
                     format!(
                         "{} (Nhấn F hoặc Click để chuyển đổi)",
@@ -448,6 +499,7 @@ pub fn render_command_card(engine: &GameEngine, ctx: &CanvasRenderingContext2d, 
                         None
                     };
                     // 8: Acid Baneling
+                    // 8: Acid Baneling
                     let s8 = if engine.player_tech.acid_banelings {
                         Some(draw_barracks_slot(
                             ctx,
@@ -457,6 +509,24 @@ pub fn render_command_card(engine: &GameEngine, ctx: &CanvasRenderingContext2d, 
                             x + pad + 2.0 * col_step,
                             y + pad + 2.0 * row_step,
                             8,
+                            btn_w,
+                            btn_h,
+                        ))
+                    } else {
+                        None
+                    };
+                    // 9: Brood Queen (khi đã chọn hướng Quái Vật)
+                    let s9 = if engine.player_tech.chosen_specialization
+                        == Some(SpecializationPath::Monster)
+                    {
+                        Some(draw_barracks_slot(
+                            ctx,
+                            engine,
+                            b,
+                            UnitType::BroodQueen,
+                            x + pad,
+                            y + pad + 3.0 * row_step,
+                            9,
                             btn_w,
                             btn_h,
                         ))
@@ -475,6 +545,7 @@ pub fn render_command_card(engine: &GameEngine, ctx: &CanvasRenderingContext2d, 
                             6 => s6.map(|s| (UnitType::VoidWarlock, s)),
                             7 => s7.map(|s| (UnitType::BehemothTitan, s)),
                             8 => s8.map(|s| (UnitType::AcidBaneling, s)),
+                            9 => s9.map(|s| (UnitType::BroodQueen, s)),
                             _ => None,
                         };
 

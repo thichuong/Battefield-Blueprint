@@ -11,6 +11,13 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
     new_magic_circles.clear();
     let mut mineral_deliveries = std::mem::take(&mut engine.scratchpad.mineral_deliveries);
     mineral_deliveries.clear();
+    let mut new_shockwaves = std::mem::take(&mut engine.scratchpad.new_shockwaves);
+    new_shockwaves.clear();
+    let mut pending_aoe_bursts = std::mem::take(&mut engine.scratchpad.pending_aoe_bursts);
+    pending_aoe_bursts.clear();
+    let mut queen_spawns = std::mem::take(&mut engine.scratchpad.new_spawned_units);
+    queen_spawns.clear();
+    let spec_cfg = engine.config.specialization.clone();
     let factions = engine.team_factions();
 
     let has_exo: [bool; 8] =
@@ -23,6 +30,12 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
         std::array::from_fn(|i| engine.team_tech(Team::from_index(i)).golden_bell_shield);
     let has_drills: [bool; 8] =
         std::array::from_fn(|i| engine.team_tech(Team::from_index(i)).optical_drills);
+    let has_quick_chant: [bool; 8] =
+        std::array::from_fn(|i| engine.team_tech(Team::from_index(i)).forbidden_quick_chant);
+    let has_earthshaker: [bool; 8] =
+        std::array::from_fn(|i| engine.team_tech(Team::from_index(i)).super_titan_earthshaker);
+    let has_queen_rapid: [bool; 8] =
+        std::array::from_fn(|i| engine.team_tech(Team::from_index(i)).queen_rapid_spawning);
     let warlock_cfg_dps = engine
         .config
         .get_unit(UnitType::VoidWarlock)
@@ -219,12 +232,46 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
             }
         }
 
-        // TaoistSwordmaster: mỗi 1s tích 1 phi kiếm (tối đa 7)
-        if unit.unit_type == UnitType::TaoistSwordmaster && unit.flying_swords < 7 {
-            unit.sword_regen_timer += dt;
-            if unit.sword_regen_timer >= 1.0 {
-                unit.sword_regen_timer -= 1.0;
-                unit.flying_swords = (unit.flying_swords + 1).min(7);
+        // TaoistSwordmaster: sạc phi kiếm theo cảnh giới tu vi (1/2/3/4 kiếm/s, tối đa 7/8/9/10)
+        if unit.unit_type == UnitType::TaoistSwordmaster {
+            let realm = (unit.cultivation_realm as usize).min(3);
+            let max_swords = spec_cfg.swordmaster_max_swords_per_realm[realm];
+            let regen_cnt = spec_cfg.swordmaster_regen_per_realm[realm];
+            if unit.flying_swords < max_swords {
+                unit.sword_regen_timer += dt;
+                if unit.sword_regen_timer >= 1.0 {
+                    unit.sword_regen_timer -= 1.0;
+                    unit.flying_swords = (unit.flying_swords + regen_cnt).min(max_swords);
+                }
+            }
+        }
+
+        // BroodQueen: liên tục đẻ AcidBaneling miễn phí mỗi spawn_interval (mặc định 6s)
+        if unit.unit_type == UnitType::BroodQueen {
+            unit.spawn_timer += dt;
+            let mut interval = spec_cfg.brood_queen_spawn_interval.max(1.0);
+            if has_queen_rapid[u_team_idx] {
+                interval = (interval * 0.65).max(1.0);
+            }
+            if unit.spawn_timer >= interval {
+                unit.spawn_timer -= interval;
+                let nearest_enemy_cc = cc_targets
+                    .iter()
+                    .filter(|(t, _, _)| factions[t.index() % 8] != my_faction)
+                    .min_by(|a, b| {
+                        let da = (a.1 - unit.x).powi(2) + (a.2 - unit.y).powi(2);
+                        let db = (b.1 - unit.x).powi(2) + (b.2 - unit.y).powi(2);
+                        da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                    });
+                let (rx, ry) = if let Some((_, ex, ey)) = nearest_enemy_cc {
+                    (*ex, *ey)
+                } else {
+                    (MAP_WIDTH * 0.5, MAP_HEIGHT * 0.5)
+                };
+                let off_x = if unit.facing_right { 18.0 } else { -18.0 };
+                let sx = (unit.x + off_x).clamp(60.0, MAP_WIDTH - 60.0);
+                let sy = (unit.y + 10.0).clamp(60.0, MAP_HEIGHT - 60.0);
+                queen_spawns.push((unit.team, UnitType::AcidBaneling, sx, sy, rx, ry));
             }
         }
 
@@ -247,51 +294,117 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
 
         let mut next_anim_state = UnitAnimState::Idle;
 
-        match unit.order {
-            UnitOrder::Idle => {
-                if unit.unit_type != UnitType::Engineer {
-                    let scan_range = (unit.attack_range * 1.6).max(300.0);
-                    if let Some((target_id, is_building, _)) = spatial_grid.find_nearest_hostile(
-                        glam::Vec2::new(unit.x, unit.y),
-                        scan_range,
-                        my_faction,
-                    ) {
+        // ForbiddenWarlock: Đang niệm Cấm Chú (2s) -> đứng yên niệm phép cho tới khi phóng chiêu
+        let mut is_channeling = false;
+        if unit.unit_type == UnitType::ForbiddenWarlock && unit.cast_timer > 0.0 {
+            is_channeling = true;
+            unit.cast_timer -= dt;
+            unit.attack_anim_timer = 1.0;
+            next_anim_state = UnitAnimState::Attacking;
+            if unit.cast_timer <= 0.0 {
+                unit.cast_timer = 0.0;
+                unit.current_cooldown = unit.attack_cooldown;
+                let (cx, cy) = unit.cast_target.take().unwrap_or((unit.x, unit.y));
+                let radius = spec_cfg.forbidden_spell_radius.max(80.0);
+                let duration = spec_cfg.forbidden_spell_duration.max(1.0);
+                // 1. Sát thương nổ tức thì tương đương 50% máu tối đa
+                pending_aoe_bursts.push((
+                    unit.team,
+                    cx,
+                    cy,
+                    radius,
+                    0.0,
+                    spec_cfg.forbidden_spell_instant_pct,
+                    DamageType::Arcane,
+                    Some(unit.id),
+                ));
+                // 2. Duy trì vòng ma thuật 10% máu tối đa/s trong 5s
+                new_magic_circles.push(MagicCircle {
+                    id: 0,
+                    team: unit.team,
+                    x: cx,
+                    y: cy,
+                    radius,
+                    lifetime: duration,
+                    max_lifetime: duration,
+                    tick_timer: 0.0,
+                    damage_pct_per_sec: spec_cfg.forbidden_spell_dot_pct,
+                    damage_type: DamageType::Arcane,
+                    caster_id: Some(unit.id),
+                    is_forbidden: true,
+                });
+                if !engine.is_headless {
+                    new_shockwaves.push(ShockwaveEffect {
+                        x: cx,
+                        y: cy,
+                        max_radius: radius,
+                        lifetime: 0.45,
+                        max_lifetime: 0.45,
+                        color: ParticleColor::Purple,
+                    });
+                    engine
+                        .outgoing_events
+                        .push(crate::bridge::EngineToReactEvent::PlaySound {
+                            sound: "forbidden_cast".to_string(),
+                        });
+                }
+            }
+        }
+
+        if !is_channeling {
+            match unit.order {
+                UnitOrder::Idle => {
+                    if unit.unit_type != UnitType::Engineer && unit.unit_type != UnitType::BroodQueen
+                    {
+                        let scan_range = (unit.attack_range * 1.6).max(300.0);
+                        if let Some((target_id, is_building, _)) = spatial_grid
+                            .find_nearest_hostile(
+                                glam::Vec2::new(unit.x, unit.y),
+                                scan_range,
+                                my_faction,
+                            )
+                        {
+                            unit.order = UnitOrder::AttackTarget {
+                                target_id,
+                                is_building,
+                            };
+                        }
+                    }
+                }
+                UnitOrder::AttackMove { x, y } => {
+                    // Tự động tìm mục tiêu lính hoặc nhà trên đường di chuyển (trừ BroodQueen không tấn công)
+                    let found_hostile = if unit.unit_type != UnitType::BroodQueen {
+                        let scan_range = (unit.attack_range * 2.2).max(380.0);
+                        spatial_grid.find_nearest_hostile(
+                            glam::Vec2::new(unit.x, unit.y),
+                            scan_range,
+                            my_faction,
+                        )
+                    } else {
+                        None
+                    };
+                    if let Some((target_id, is_building, _)) = found_hostile {
                         unit.order = UnitOrder::AttackTarget {
                             target_id,
                             is_building,
                         };
-                    }
-                }
-            }
-            UnitOrder::AttackMove { x, y } => {
-                // Tự động tìm mục tiêu lính hoặc nhà trên đường di chuyển qua Spatial Grid (Ưu tiên tháp pháo & lính)
-                let scan_range = (unit.attack_range * 2.2).max(380.0);
-                if let Some((target_id, is_building, _)) = spatial_grid.find_nearest_hostile(
-                    glam::Vec2::new(unit.x, unit.y),
-                    scan_range,
-                    my_faction,
-                ) {
-                    unit.order = UnitOrder::AttackTarget {
-                        target_id,
-                        is_building,
-                    };
-                } else {
-                    let dx = x - unit.x;
-                    let dy = y - unit.y;
-                    let dist = (dx * dx + dy * dy).sqrt();
-                    if dist > 4.0 {
-                        let move_dist = (cur_speed * dt).min(dist);
-                        unit.x += (dx / dist) * move_dist;
-                        unit.y += (dy / dist) * move_dist;
-                        unit.walk_cycle += dt * 10.0;
-                        unit.facing_right = dx >= 0.0;
-                        next_anim_state = UnitAnimState::Moving;
-                        unit.attack_anim_timer = 0.0;
                     } else {
-                        unit.order = UnitOrder::Idle;
+                        let dx = x - unit.x;
+                        let dy = y - unit.y;
+                        let dist = (dx * dx + dy * dy).sqrt();
+                        if dist > 4.0 {
+                            let move_dist = (cur_speed * dt).min(dist);
+                            unit.x += (dx / dist) * move_dist;
+                            unit.y += (dy / dist) * move_dist;
+                            unit.walk_cycle += dt * 10.0;
+                            unit.facing_right = dx >= 0.0;
+                            next_anim_state = UnitAnimState::Moving;
+                            unit.attack_anim_timer = 0.0;
+                        } else {
+                            unit.order = UnitOrder::Idle;
+                        }
                     }
                 }
-            }
             UnitOrder::MoveTo { x, y } => {
                 let dx = x - unit.x;
                 let dy = y - unit.y;
@@ -528,7 +641,20 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
 
                         // TẤN CÔNG ĐÍCH XÁC
                         if unit.current_cooldown <= 0.0 {
-                            if unit.unit_type == UnitType::VoidWarlock {
+                            if unit.unit_type == UnitType::BroodQueen {
+                                // BroodQueen không có chỉ số tấn công
+                            } else if unit.unit_type == UnitType::ForbiddenWarlock {
+                                // Cấm chú pháp sư: bắt đầu niệm phép 2s trước khi ra chiêu
+                                let base_cast = spec_cfg.forbidden_spell_cast_time.max(0.1);
+                                unit.cast_timer = if has_quick_chant[u_team_idx] {
+                                    (base_cast * 0.55).max(0.1)
+                                } else {
+                                    base_cast
+                                };
+                                unit.cast_target = Some((tx, ty));
+                                unit.attack_anim_timer = 1.0;
+                                next_anim_state = UnitAnimState::Attacking;
+                            } else if unit.unit_type == UnitType::VoidWarlock {
                                 // VoidWarlock không tấn công thường, mỗi 2s triệu hồi 1 vòng ma thuật duy trì 5s
                                 unit.current_cooldown = unit.attack_cooldown;
                                 unit.attack_anim_timer = 1.0;
@@ -548,6 +674,8 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                     tick_timer: 0.0,
                                     damage_pct_per_sec: dps_pct,
                                     damage_type: unit.damage_type,
+                                    caster_id: Some(unit.id),
+                                    is_forbidden: false,
                                 });
                             } else if unit.unit_type == UnitType::TaoistSwordmaster
                                 && unit.flying_swords == 0
@@ -582,8 +710,10 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                     dmg = 1.0 + (unit.laser_stacks as f32) * 2.0;
                                     unit.last_attack_pos = Some((hit_x, hit_y));
                                 } else if unit.unit_type == UnitType::TaoistSwordmaster {
-                                    // Tiêu hao 1 phi kiếm
+                                    // Tiêu hao 1 phi kiếm & cộng uy lực theo cảnh giới tu vi (10%/20%/30%)
                                     unit.flying_swords = unit.flying_swords.saturating_sub(1);
+                                    let realm = (unit.cultivation_realm as usize).min(3);
+                                    dmg *= 1.0 + spec_cfg.swordmaster_damage_bonus_per_realm[realm];
                                 }
 
                                 if unit.unit_type == UnitType::AcidBaneling {
@@ -608,11 +738,13 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                         building_damage_mult: 2.0,
                                         visual: ProjectileVisual::Bullet,
                                         angle: 0.0,
+                                        shooter_id: Some(unit.id),
                                     });
                                 } else if unit.unit_type == UnitType::ShockTrooper
                                     || unit.unit_type == UnitType::Vanguard
                                     || unit.unit_type == UnitType::Engineer
                                     || unit.unit_type == UnitType::BehemothTitan
+                                    || unit.unit_type == UnitType::SuperTitan
                                 {
                                     // Cận chiến: gây sát thương tức thì trực tiếp tại mục tiêu, không có tia đạn
                                     new_projectiles.push(Projectile {
@@ -634,7 +766,41 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                         building_damage_mult: 1.0,
                                         visual: ProjectileVisual::Bullet,
                                         angle: 0.0,
+                                        shooter_id: Some(unit.id),
                                     });
+                                    // Siêu Titan: gây chấn động AoE xung quanh khi tấn công
+                                    if unit.unit_type == UnitType::SuperTitan {
+                                        let tremor_dmg = if has_earthshaker[u_team_idx] {
+                                            spec_cfg.super_titan_tremor_damage * 1.50
+                                        } else {
+                                            spec_cfg.super_titan_tremor_damage
+                                        };
+                                        pending_aoe_bursts.push((
+                                            unit.team,
+                                            unit.x,
+                                            unit.y,
+                                            spec_cfg.super_titan_tremor_radius,
+                                            tremor_dmg,
+                                            0.0,
+                                            DamageType::Physical,
+                                            Some(unit.id),
+                                        ));
+                                        if !engine.is_headless {
+                                            new_shockwaves.push(ShockwaveEffect {
+                                                x: unit.x,
+                                                y: unit.y,
+                                                max_radius: spec_cfg.super_titan_tremor_radius,
+                                                lifetime: 0.35,
+                                                max_lifetime: 0.35,
+                                                color: ParticleColor::Orange,
+                                            });
+                                            engine.outgoing_events.push(
+                                                crate::bridge::EngineToReactEvent::PlaySound {
+                                                    sound: "tremor".to_string(),
+                                                },
+                                            );
+                                        }
+                                    }
                                 } else if unit.unit_type == UnitType::LaserMarksman {
                                     // LaserMarksman: Tia laser công kích liên tục trực tiếp vào mục tiêu.
                                     // Tia laser hiển thị đã được render riêng từ họng súng (gun tip) theo số cộng dồn.
@@ -658,6 +824,7 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                         building_damage_mult: 1.0,
                                         visual: ProjectileVisual::Laser,
                                         angle: 0.0,
+                                        shooter_id: Some(unit.id),
                                     });
                                 } else {
                                     // Tầm xa (Rifleman, DarkRocketeer, TaoistSwordmaster)
@@ -697,6 +864,7 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                         building_damage_mult: 1.0,
                                         visual,
                                         angle,
+                                        shooter_id: Some(unit.id),
                                     });
                                 }
                             }
@@ -707,7 +875,8 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                     }
                 } else {
                     // Mục tiêu đã bị hạ gục! Nếu là đơn vị chiến đấu, tiếp tục AttackMove về căn cứ thù địch gần nhất
-                    if unit.unit_type != UnitType::Engineer {
+                    if unit.unit_type != UnitType::Engineer && unit.unit_type != UnitType::BroodQueen
+                    {
                         let nearest_enemy_cc = cc_targets
                             .iter()
                             .filter(|(t, _, _)| factions[t.index() % 8] != my_faction)
@@ -733,6 +902,41 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                     } else {
                         unit.order = UnitOrder::Idle;
                     }
+                }
+            }
+        }
+        } // end if !is_channeling
+
+        // Siêu Titan: gây chấn động gây sát thương lên kẻ địch xung quanh khi di chuyển
+        if unit.unit_type == UnitType::SuperTitan && next_anim_state == UnitAnimState::Moving {
+            unit.tremor_timer += dt;
+            let interval = spec_cfg.super_titan_tremor_interval.max(0.2);
+            if unit.tremor_timer >= interval {
+                unit.tremor_timer -= interval;
+                let tremor_dmg = if has_earthshaker[u_team_idx] {
+                    spec_cfg.super_titan_tremor_damage * 1.50
+                } else {
+                    spec_cfg.super_titan_tremor_damage
+                };
+                pending_aoe_bursts.push((
+                    unit.team,
+                    unit.x,
+                    unit.y,
+                    spec_cfg.super_titan_tremor_radius,
+                    tremor_dmg,
+                    0.0,
+                    DamageType::Physical,
+                    Some(unit.id),
+                ));
+                if !engine.is_headless {
+                    new_shockwaves.push(ShockwaveEffect {
+                        x: unit.x,
+                        y: unit.y,
+                        max_radius: spec_cfg.super_titan_tremor_radius,
+                        lifetime: 0.30,
+                        max_lifetime: 0.30,
+                        color: ParticleColor::Orange,
+                    });
                 }
             }
         }
@@ -794,12 +998,37 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
         engine.floating_texts.push(ft);
     }
 
+    for sw in new_shockwaves.drain(..) {
+        engine.shockwaves.push(sw);
+    }
+
+    for (team, u_type, sx, sy, rx, ry) in queen_spawns.drain(..) {
+        let u_id = engine.alloc_id();
+        let mut unit = engine.config.create_unit(u_id, team, u_type, sx, sy);
+        unit.target_x = rx;
+        unit.target_y = ry;
+        unit.facing_right = rx >= sx;
+        unit.order = UnitOrder::AttackMove { x: rx, y: ry };
+        let team_tech = engine.team_tech(team).clone();
+        crate::simulation::buildings::apply_tech_bonuses_to_unit(&mut unit, &team_tech);
+        engine.units.push(unit);
+    }
+
+    for (team, ax, ay, rad, flat, pct, dmg_type, kid) in pending_aoe_bursts.drain(..) {
+        crate::simulation::combat::apply_instant_aoe_damage(
+            engine, team, ax, ay, rad, flat, pct, dmg_type, kid,
+        );
+    }
+
     engine.scratchpad.new_projectiles = new_projectiles;
     engine.scratchpad.new_floating_texts = new_floating_texts;
     engine.scratchpad.new_magic_circles = new_magic_circles;
     engine.scratchpad.mineral_deliveries = mineral_deliveries;
     engine.scratchpad.mineral_nodes = mineral_nodes;
     engine.scratchpad.cc_targets = cc_targets;
+    engine.scratchpad.new_shockwaves = new_shockwaves;
+    engine.scratchpad.new_spawned_units = queen_spawns;
+    engine.scratchpad.pending_aoe_bursts = pending_aoe_bursts;
 
     // Xóa quặng đã khai thác hết
     engine.minerals.retain(|m| m.amount > 0.0);

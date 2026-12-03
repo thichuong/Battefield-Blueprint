@@ -1,4 +1,4 @@
-use super::state::{count_branch_techs, count_unlocked_techs};
+use super::state::{count_branch_techs, count_extended_techs, count_unlocked_techs};
 use crate::components::*;
 use crate::rl::{BotStrategicAction, RlBrain, STATE_DIM};
 use crate::GameEngine;
@@ -37,6 +37,11 @@ pub struct RewardSnapshot {
     pub mag_techs: usize,
     pub mon_techs: usize,
     pub log_techs: usize,
+    pub my_extended_techs: usize,
+    pub has_specialization: bool,
+    pub my_warships: usize,
+    pub my_laser_artillery: usize,
+    pub my_super_units: usize,
     pub active_researches: usize,
     pub opp_ccs: usize,
     pub opp_turrets: usize,
@@ -69,6 +74,8 @@ impl RewardSnapshot {
         snap.mag_techs = mag;
         snap.mon_techs = mon;
         snap.log_techs = log;
+        snap.my_extended_techs = count_extended_techs(my_tech);
+        snap.has_specialization = my_tech.chosen_specialization.is_some();
         snap.active_researches = my_tech.active_researches.len();
 
         let opp_team = super::state::find_primary_hostile_team(engine, team);
@@ -87,6 +94,8 @@ impl RewardSnapshot {
                     BuildingType::EnergyConverter => snap.my_converters += 1,
                     BuildingType::Barracks => snap.my_barracks += 1,
                     BuildingType::SupplyDepot => snap.my_depots += 1,
+                    BuildingType::Warship => snap.my_warships += 1,
+                    BuildingType::LaserArtillery => snap.my_laser_artillery += 1,
                 }
             } else if is_hostile {
                 snap.opp_buildings += 1;
@@ -105,19 +114,35 @@ impl RewardSnapshot {
                 if u.unit_type != UnitType::Engineer {
                     snap.my_combat += 1;
                     match u.unit_type {
-                        UnitType::BehemothTitan | UnitType::Vanguard | UnitType::ShockTrooper => {
+                        UnitType::BehemothTitan
+                        | UnitType::SuperTitan
+                        | UnitType::Vanguard
+                        | UnitType::ShockTrooper => {
                             snap.has_frontline = true;
                         }
                         UnitType::DarkRocketeer | UnitType::LaserMarksman | UnitType::Rifleman => {
                             snap.has_artillery = true;
                         }
-                        UnitType::VoidWarlock | UnitType::TaoistSwordmaster => {
+                        UnitType::VoidWarlock
+                        | UnitType::ForbiddenWarlock
+                        | UnitType::TaoistSwordmaster => {
                             snap.has_magic = true;
                         }
                         UnitType::AcidBaneling => {
                             snap.my_banelings += 1;
                         }
+                        UnitType::BroodQueen => {
+                            snap.has_magic = true;
+                        }
                         _ => {}
+                    }
+                    if matches!(
+                        u.unit_type,
+                        UnitType::SuperTitan
+                            | UnitType::ForbiddenWarlock
+                            | UnitType::BroodQueen
+                    ) {
+                        snap.my_super_units += 1;
                     }
                 }
             } else if is_hostile && u.unit_type != UnitType::Engineer {
@@ -126,8 +151,10 @@ impl RewardSnapshot {
                     u.unit_type,
                     UnitType::DarkRocketeer
                         | UnitType::VoidWarlock
+                        | UnitType::ForbiddenWarlock
                         | UnitType::AcidBaneling
                         | UnitType::BehemothTitan
+                        | UnitType::SuperTitan
                 ) {
                     opp_aoe_count += 1;
                 }
@@ -239,7 +266,7 @@ pub fn compute_ai_step_reward(
         | BotStrategicAction::TechMagicBranch
         | BotStrategicAction::TechMonsterBranch
         | BotStrategicAction::TechLogisticsBranch
-            if cur.my_unlocked_techs < 19 =>
+            if cur.my_unlocked_techs < 19 || (cur.has_specialization && cur.active_researches > 0) =>
         {
             reward += 1.5;
         }
@@ -338,6 +365,25 @@ pub fn compute_ai_step_reward(
     // 9.3. Thưởng hoàn thành toàn bộ cây công nghệ
     if cur.my_unlocked_techs == 19 && prev.my_unlocked_techs < 19 {
         reward += 220.0;
+    }
+    // 9.3b. Thưởng chọn hướng chuyên hóa & nghiên cứu cây công nghệ mở rộng + đơn vị tối thượng
+    if cur.has_specialization && !prev.has_specialization {
+        reward += 120.0;
+    }
+    if cur.my_extended_techs > prev.my_extended_techs {
+        reward += (cur.my_extended_techs - prev.my_extended_techs) as f32 * 48.0;
+    }
+    if cur.my_warships > prev.my_warships {
+        reward += (cur.my_warships - prev.my_warships) as f32 * 45.0;
+    }
+    if cur.my_laser_artillery > prev.my_laser_artillery {
+        reward += (cur.my_laser_artillery - prev.my_laser_artillery) as f32 * 30.0;
+    }
+    if cur.my_super_units > prev.my_super_units {
+        reward += (cur.my_super_units - prev.my_super_units) as f32 * 18.0;
+    }
+    if cur.my_warships > 0 || cur.my_super_units > 0 {
+        reward += 0.35;
     }
     // 9.4. Thưởng duy trì khi đang có nghiên cứu chạy & duy trì các nhánh đã xong
     if cur.active_researches > 0 {

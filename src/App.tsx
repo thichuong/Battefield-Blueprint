@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { wasmBridge, EngineSyncState, AutoPlayConfig, PlayerSlotConfig, GameConfigData } from './bridge/wasmBridge';
+import { wasmBridge, EngineSyncState, AutoPlayConfig, PlayerSlotConfig, GameConfigData, SpecializationPath } from './bridge/wasmBridge';
 import { MainMenu } from './components/MainMenu';
 import { TechTreeModal } from './components/TechTreeModal';
 import { SettingsModal, FpsLimit } from './components/SettingsModal';
@@ -178,6 +178,21 @@ const initialGameState: EngineSyncState = {
     current_research: null,
     research_progress: 0,
     research_total_time: 0,
+    chosen_specialization: null,
+    warship_rapid_deploy: false,
+    warship_heavy_ordnance: false,
+    warship_reinforced_hull: false,
+    forbidden_awakening: false,
+    forbidden_vitality: false,
+    forbidden_quick_chant: false,
+    swordmaster_enlightenment: false,
+    swordmaster_immortal_body: false,
+    apex_mutation_boost: false,
+    super_titan_colossus: false,
+    super_titan_earthshaker: false,
+    queen_rapid_spawning: false,
+    queen_carapace: false,
+    titan_swift_stride: false,
   },
   autoplay_state: defaultAutoPlay,
   game_time: 0,
@@ -231,7 +246,7 @@ export const HUD_SIZES = {
   SELECTION_W: 480,
   SELECTION_H: 180,
   COMMAND_CARD_W: 285,
-  COMMAND_CARD_H: 180,
+  COMMAND_CARD_H: 238,
 };
 
 export const App: React.FC = () => {
@@ -678,6 +693,13 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleChooseSpecialization = (path: SpecializationPath) => {
+    wasmBridge.sendCommand({
+      type: 'ChooseSpecialization',
+      path,
+    });
+  };
+
   const handleUpdateSettings = useCallback((newSettings: StoredSettings) => {
     setSettings(newSettings);
     fpsLimitRef.current = newSettings.fpsLimit;
@@ -770,10 +792,10 @@ export const App: React.FC = () => {
         className="absolute bottom-[10px] left-1/2 -translate-x-1/2 w-[480px] h-[180px] pointer-events-none block z-10"
       />
 
-      {/* 4. Command Card Canvas: 285 x 180px đáy góc phải màn hình */}
+      {/* 4. Command Card Canvas: 285 x 238px đáy góc phải màn hình */}
       <canvas
         ref={commandCardCanvasRef}
-        className="absolute bottom-[10px] right-[10px] w-[285px] h-[180px] pointer-events-none block z-10"
+        className="absolute bottom-[10px] right-[10px] w-[285px] h-[238px] pointer-events-none block z-10"
       />
 
       {/* 5. Dynamic Overlay Canvas: Box select, Attack-move cursor, Floating texts */}
@@ -798,6 +820,7 @@ export const App: React.FC = () => {
         minerals={gameState.player_minerals}
         energy={gameState.player_energy}
         onResearch={handleResearchTech}
+        onChooseSpecialization={handleChooseSpecialization}
         priorityTechs={gameState.autoplay_state.priority_techs}
         onTogglePriorityTech={handleTogglePriorityTech}
         autoPause={settings.autoPause}

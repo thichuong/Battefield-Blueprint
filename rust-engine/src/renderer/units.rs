@@ -91,7 +91,10 @@ pub fn render_units(engine: &mut GameEngine) {
 
                     let sprite_canvas =
                         &cache.unit_sprites[ut_idx][color_idx][facing_idx][frame_idx];
-                    let sprite_dim = if u.unit_type == UnitType::BehemothTitan {
+                    let sprite_dim = if matches!(
+                        u.unit_type,
+                        UnitType::BehemothTitan | UnitType::SuperTitan
+                    ) {
                         96.0
                     } else {
                         64.0
@@ -101,9 +104,29 @@ pub fn render_units(engine: &mut GameEngine) {
                     let _ = ctx.draw_image_with_html_canvas_element(sprite_canvas, dx, dy);
                     rendered_from_cache = true;
 
-                    // Với TaoistSwordmaster: Vẽ động số lượng phi kiếm thực tế còn lại (0..7)
+                    // Với TaoistSwordmaster: Vẽ động số lượng phi kiếm thực tế còn lại (0..10) & vòng hào quang tu vi
                     if u.unit_type == UnitType::TaoistSwordmaster {
-                        let swords_count = u.flying_swords.min(7) as usize;
+                        if u.cultivation_realm > 0 {
+                            let aura_col = match u.cultivation_realm {
+                                1 => "rgba(56, 189, 248, 0.65)",
+                                2 => "rgba(250, 204, 21, 0.75)",
+                                _ => "rgba(232, 121, 249, 0.85)",
+                            };
+                            ctx.set_stroke_style_str(aura_col);
+                            ctx.set_line_width(1.6);
+                            ctx.begin_path();
+                            let _ = ctx.ellipse(
+                                draw_x,
+                                draw_y + 3.0,
+                                12.0 + (u.cultivation_realm as f64) * 2.0,
+                                6.0 + (u.cultivation_realm as f64),
+                                0.0,
+                                0.0,
+                                std::f64::consts::PI * 2.0,
+                            );
+                            ctx.stroke();
+                        }
+                        let swords_count = u.flying_swords.min(10) as usize;
                         if swords_count > 0 {
                             let flip = if u.facing_right { 1.0 } else { -1.0 };
                             let spine_tilt = if is_moving { 1.5 * flip } else { 0.0 };
@@ -114,12 +137,16 @@ pub fn render_units(engine: &mut GameEngine) {
 
                             for i in 0..swords_count {
                                 let arc_offset =
-                                    ((i as f64) - (swords_count as f64 - 1.0) * 0.5) * 5.0;
-                                let sw_x = shoulder_x - (9.0 + (i as f64) * 1.5) * flip;
+                                    ((i as f64) - (swords_count as f64 - 1.0) * 0.5) * 4.5;
+                                let sw_x = shoulder_x - (9.0 + (i as f64) * 1.2) * flip;
                                 let sw_y = shoulder_y - 12.0 + arc_offset;
 
                                 // Thân phi kiếm
-                                ctx.set_stroke_style_str("#38bdf8");
+                                ctx.set_stroke_style_str(if u.cultivation_realm >= 2 {
+                                    "#facc15"
+                                } else {
+                                    "#38bdf8"
+                                });
                                 ctx.set_line_width(2.0);
                                 ctx.begin_path();
                                 ctx.move_to(sw_x, sw_y);
@@ -135,6 +162,22 @@ pub fn render_units(engine: &mut GameEngine) {
                                 ctx.stroke();
                             }
                         }
+                    }
+
+                    // Với ForbiddenWarlock đang niệm Cấm Chú 2s: vẽ vòng niệm phép trên đầu
+                    if u.unit_type == UnitType::ForbiddenWarlock && u.cast_timer > 0.0 {
+                        let prog = (1.0 - u.cast_timer / 2.0).clamp(0.0, 1.0) as f64;
+                        ctx.set_stroke_style_str("#e879f9");
+                        ctx.set_line_width(2.2);
+                        ctx.begin_path();
+                        let _ = ctx.arc(
+                            draw_x,
+                            draw_y - 16.0,
+                            18.0,
+                            -std::f64::consts::FRAC_PI_2,
+                            -std::f64::consts::FRAC_PI_2 + std::f64::consts::TAU * prog,
+                        );
+                        ctx.stroke();
                     }
 
                     // Nếu là LaserMarksman đang bắn, vẽ tia laser trực tiếp
@@ -231,20 +274,26 @@ pub fn draw_procedural_stickman_direct(
         0.0
     };
 
-    // Riêng AcidBaneling là dạng bọ côn trùng đặc thù
-    if u.unit_type == UnitType::AcidBaneling {
+    // Riêng AcidBaneling & BroodQueen là dạng bọ côn trùng đặc thù
+    if u.unit_type == UnitType::AcidBaneling || u.unit_type == UnitType::BroodQueen {
+        let is_queen = u.unit_type == UnitType::BroodQueen;
         let leg_phase = u.walk_cycle as f64;
+        let bug_scale = if is_queen { 1.65 } else { 1.0 };
 
-        // Thân bọ bọc giáp hình bầu dục tĩnh, gọn gàng, không rung lắc
-        ctx.set_fill_style_str("rgba(132, 204, 22, 0.35)");
-        ctx.set_stroke_style_str("#a3e635");
-        ctx.set_line_width(1.5);
+        // Thân bọ bọc giáp hình bầu dục
+        ctx.set_fill_style_str(if is_queen {
+            "rgba(163, 230, 53, 0.40)"
+        } else {
+            "rgba(132, 204, 22, 0.35)"
+        });
+        ctx.set_stroke_style_str(if is_queen { "#bef264" } else { "#a3e635" });
+        ctx.set_line_width(if is_queen { 2.2 } else { 1.5 });
         ctx.begin_path();
         let _ = ctx.ellipse(
-            x - 3.0 * flip,
-            y - 12.0,
-            9.0,
-            6.5,
+            x - 3.0 * flip * bug_scale,
+            y - 12.0 * bug_scale,
+            9.0 * bug_scale,
+            6.5 * bug_scale,
             0.0,
             0.0,
             std::f64::consts::PI * 2.0,
@@ -256,39 +305,52 @@ pub fn draw_procedural_stickman_direct(
         ctx.set_fill_style_str("#4d7c0f");
         ctx.begin_path();
         let _ = ctx.arc(
-            x + 7.0 * flip,
-            y - 8.0,
-            3.5,
+            x + 7.0 * flip * bug_scale,
+            y - 8.0 * bug_scale,
+            3.5 * bug_scale,
             0.0,
             std::f64::consts::PI * 2.0,
         );
         ctx.fill();
 
-        // Cặp càng kẹp nhọn phía trước
-        ctx.set_stroke_style_str("#d9f99d");
-        ctx.set_line_width(1.5);
-        ctx.begin_path();
-        ctx.move_to(x + 8.0 * flip, y - 10.0);
-        ctx.line_to(x + 13.0 * flip, y - 12.0);
-        ctx.line_to(x + 14.0 * flip, y - 9.0);
-        ctx.move_to(x + 8.0 * flip, y - 6.0);
-        ctx.line_to(x + 13.0 * flip, y - 4.0);
-        ctx.line_to(x + 14.0 * flip, y - 7.0);
-        ctx.stroke();
+        if is_queen {
+            // Vương miện giáp gai của Bọ Nữ Hoàng
+            ctx.set_stroke_style_str("#facc15");
+            ctx.set_line_width(1.6);
+            ctx.begin_path();
+            ctx.move_to(x + 6.0 * flip * bug_scale, y - 12.0 * bug_scale);
+            ctx.line_to(x + 9.0 * flip * bug_scale, y - 16.0 * bug_scale);
+            ctx.line_to(x + 11.0 * flip * bug_scale, y - 11.5 * bug_scale);
+            ctx.stroke();
+        } else {
+            // Cặp càng kẹp nhọn phía trước cho AcidBaneling
+            ctx.set_stroke_style_str("#d9f99d");
+            ctx.set_line_width(1.5);
+            ctx.begin_path();
+            ctx.move_to(x + 8.0 * flip, y - 10.0);
+            ctx.line_to(x + 13.0 * flip, y - 12.0);
+            ctx.line_to(x + 14.0 * flip, y - 9.0);
+            ctx.move_to(x + 8.0 * flip, y - 6.0);
+            ctx.line_to(x + 13.0 * flip, y - 4.0);
+            ctx.line_to(x + 14.0 * flip, y - 7.0);
+            ctx.stroke();
+        }
 
-        // 4 chân bọ đơn giản
+        // Chân bọ (4 chân cho Baneling, 6 chân cho Queen)
+        let num_legs = if is_queen { 6 } else { 4 };
         ctx.set_stroke_style_str("#a3e635");
-        ctx.set_line_width(1.5);
-        for i in 0..4 {
-            let offset_x = (i as f64 - 1.5) * 4.5 * flip;
+        ctx.set_line_width(if is_queen { 1.8 } else { 1.5 });
+        for i in 0..num_legs {
+            let offset_x = (i as f64 - (num_legs as f64 - 1.0) * 0.5) * 4.2 * flip;
             let phase = leg_phase + (i as f64) * 1.5;
             let step_x = if is_moving { phase.cos() * 3.5 } else { 0.0 };
 
             let root_x = x + offset_x;
-            let root_y = y - 7.0;
-            let knee_x = root_x + (if i < 2 { -4.0 } else { 4.0 }) * flip + step_x * 0.5;
-            let knee_y = root_y - 4.0;
-            let foot_x = root_x + (if i < 2 { -7.0 } else { 7.0 }) * flip + step_x;
+            let root_y = y - 7.0 * bug_scale;
+            let knee_x =
+                root_x + (if i < num_legs / 2 { -4.0 } else { 4.0 }) * flip + step_x * 0.5;
+            let knee_y = root_y - 4.0 * bug_scale;
+            let foot_x = root_x + (if i < num_legs / 2 { -7.0 } else { 7.0 }) * flip + step_x;
             let foot_y = y + 1.0;
 
             ctx.begin_path();
@@ -302,11 +364,11 @@ pub fn draw_procedural_stickman_direct(
         return;
     }
 
-    // Tỉ lệ scale cho BehemothTitan
-    let scale = if u.unit_type == UnitType::BehemothTitan {
-        1.35
-    } else {
-        1.0
+    // Tỉ lệ scale cho BehemothTitan (1.35) & SuperTitan (1.60)
+    let scale = match u.unit_type {
+        UnitType::BehemothTitan => 1.35,
+        UnitType::SuperTitan => 1.60,
+        _ => 1.0,
     };
 
     // Tọa độ các khớp chính (Không còn rung/bobbing khi di chuyển)
@@ -847,11 +909,11 @@ pub fn draw_procedural_stickman_direct(
             ctx.line_to(shoulder_x - 8.0 * flip, shoulder_y - 2.0);
             ctx.stroke();
 
-            // Các phi kiếm lơ lửng phía sau lưng (tĩnh, trang nhã, không rung lắc)
-            let swords_count = u.flying_swords.min(7) as usize;
+            // Các phi kiếm lơ lửng phía sau lưng
+            let swords_count = u.flying_swords.min(10) as usize;
             for i in 0..swords_count {
-                let arc_offset = ((i as f64) - (swords_count as f64 - 1.0) * 0.5) * 5.0;
-                let sw_x = shoulder_x - (9.0 + (i as f64) * 1.5) * flip;
+                let arc_offset = ((i as f64) - (swords_count as f64 - 1.0) * 0.5) * 4.5;
+                let sw_x = shoulder_x - (9.0 + (i as f64) * 1.2) * flip;
                 let sw_y = shoulder_y - 12.0 + arc_offset;
 
                 // Thân phi kiếm
@@ -871,8 +933,21 @@ pub fn draw_procedural_stickman_direct(
                 ctx.stroke();
             }
         }
-        UnitType::VoidWarlock => {
-            // VoidWarlock: Quyền trượng Hư Không chi tiết
+        UnitType::VoidWarlock | UnitType::ForbiddenWarlock => {
+            let is_forbidden = u.unit_type == UnitType::ForbiddenWarlock;
+            // Vương miện sừng Cấm Chú Pháp Sư
+            if is_forbidden {
+                ctx.set_stroke_style_str("#f43f5e");
+                ctx.set_line_width(1.8);
+                ctx.begin_path();
+                ctx.move_to(head_x - 4.0, head_y - 3.0);
+                ctx.line_to(head_x - 6.0, head_y - 9.0);
+                ctx.move_to(head_x + 4.0, head_y - 3.0);
+                ctx.line_to(head_x + 6.0, head_y - 9.0);
+                ctx.stroke();
+            }
+
+            // Quyền trượng Hư Không chi tiết
             let staff_lift = if anim > 0.0 { anim * 4.0 } else { 0.0 };
             let hand_x = shoulder_x + 7.0 * flip;
             let hand_y = shoulder_y - 2.0 - staff_lift;
@@ -896,28 +971,28 @@ pub fn draw_procedural_stickman_direct(
             let staff_top_y = hand_y - 16.0;
             let staff_bot_x = hand_x - 2.0 * flip;
             let staff_bot_y = hand_y + 13.0;
-            ctx.set_stroke_style_str("#7e22ce");
-            ctx.set_line_width(2.2);
+            ctx.set_stroke_style_str(if is_forbidden { "#be123c" } else { "#7e22ce" });
+            ctx.set_line_width(if is_forbidden { 2.6 } else { 2.2 });
             ctx.begin_path();
             ctx.move_to(staff_bot_x, staff_bot_y);
             ctx.line_to(staff_top_x, staff_top_y);
             ctx.stroke();
 
             // Đầu trượng hình trăng khuyết / đôi sừng
-            ctx.set_stroke_style_str("#c084fc");
+            ctx.set_stroke_style_str(if is_forbidden { "#f43f5e" } else { "#c084fc" });
             ctx.set_line_width(1.8);
             ctx.begin_path();
             let _ = ctx.arc(
                 staff_top_x,
                 staff_top_y,
-                4.5,
+                if is_forbidden { 5.8 } else { 4.5 },
                 -std::f64::consts::FRAC_PI_2,
                 std::f64::consts::FRAC_PI_2,
             );
             ctx.stroke();
 
             // Viên tinh thể hư không hình thoi ở giữa
-            ctx.set_fill_style_str("#e879f9");
+            ctx.set_fill_style_str(if is_forbidden { "#fb7185" } else { "#e879f9" });
             ctx.begin_path();
             ctx.move_to(staff_top_x, staff_top_y - 3.5);
             ctx.line_to(staff_top_x + 2.5 * flip, staff_top_y);
@@ -926,11 +1001,23 @@ pub fn draw_procedural_stickman_direct(
             ctx.close_path();
             ctx.fill();
         }
-        UnitType::BehemothTitan => {
-            // BehemothTitan: Chiến búa / Chùy gai khổng lồ, bổ từ trên xuống
+        UnitType::BehemothTitan | UnitType::SuperTitan => {
+            let is_super = u.unit_type == UnitType::SuperTitan;
+            if is_super {
+                // Gai lưng phát sáng của Siêu Titan
+                ctx.set_stroke_style_str("#f97316");
+                ctx.set_line_width(2.2);
+                ctx.begin_path();
+                ctx.move_to(chest_x - 3.0 * flip, chest_y - 2.0);
+                ctx.line_to(chest_x - 9.0 * flip, chest_y - 7.0);
+                ctx.move_to(chest_x - 2.0 * flip, chest_y + 4.0);
+                ctx.line_to(chest_x - 8.0 * flip, chest_y + 1.0);
+                ctx.stroke();
+            }
+
+            // Chiến búa / Chùy gai khổng lồ, bổ từ trên xuống
             let (arm_ang, hand_x, hand_y) = if anim > 0.0 {
                 if anim > 0.5 {
-                    // Giơ búa lên đỉnh đầu
                     let p = (1.0 - anim) / 0.5;
                     (
                         -1.8 + p * 0.3,
@@ -938,7 +1025,6 @@ pub fn draw_procedural_stickman_direct(
                         shoulder_y - 8.0 * scale,
                     )
                 } else {
-                    // Bổ mạnh xuống đất
                     let p = (0.5 - anim) / 0.5;
                     (
                         -1.5 + p * 2.3,
@@ -965,7 +1051,7 @@ pub fn draw_procedural_stickman_direct(
             // Cán búa dài
             let club_head_x = hand_x + arm_ang.cos() * 16.0 * scale * flip;
             let club_head_y = hand_y + arm_ang.sin() * 16.0 * scale;
-            ctx.set_stroke_style_str("#92400e");
+            ctx.set_stroke_style_str(if is_super { "#b91c1c" } else { "#92400e" });
             ctx.set_line_width(3.5 * scale);
             ctx.begin_path();
             ctx.move_to(
@@ -976,7 +1062,7 @@ pub fn draw_procedural_stickman_direct(
             ctx.stroke();
 
             // Đầu búa chiến bọc thép góc cạnh
-            ctx.set_fill_style_str("#f59e0b");
+            ctx.set_fill_style_str(if is_super { "#ef4444" } else { "#f59e0b" });
             ctx.fill_rect(
                 club_head_x - 5.0 * scale,
                 club_head_y - 5.0 * scale,
@@ -985,14 +1071,14 @@ pub fn draw_procedural_stickman_direct(
             );
 
             // Gai nhọn 2 bên đầu búa
-            ctx.set_stroke_style_str("#d97706");
+            ctx.set_stroke_style_str(if is_super { "#facc15" } else { "#d97706" });
             ctx.set_line_width(2.0 * scale);
             ctx.begin_path();
             ctx.move_to(club_head_x, club_head_y - 7.0 * scale);
             ctx.line_to(club_head_x, club_head_y + 7.0 * scale);
             ctx.stroke();
         }
-        UnitType::AcidBaneling => {}
+        UnitType::AcidBaneling | UnitType::BroodQueen => {}
     }
 
     ctx.restore();

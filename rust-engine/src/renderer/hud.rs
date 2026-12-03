@@ -425,11 +425,22 @@ pub fn render_selection_info_panel(
 
             ctx.set_font("bold 11px monospace");
             ctx.set_fill_style_str("#ffffff");
-            let _ = ctx.fill_text(
-                &format!("{:.0} / {:.0} HP", b.hp, b.max_hp),
-                x + 22.0,
-                y + 46.0,
-            );
+            if b.max_shield > 0.0 {
+                let _ = ctx.fill_text(
+                    &format!(
+                        "{:.0}/{:.0} HP  [🛡️Khiên: {:.0}/{:.0}]",
+                        b.hp, b.max_hp, b.shield, b.max_shield
+                    ),
+                    x + 22.0,
+                    y + 46.0,
+                );
+            } else {
+                let _ = ctx.fill_text(
+                    &format!("{:.0} / {:.0} HP", b.hp, b.max_hp),
+                    x + 22.0,
+                    y + 46.0,
+                );
+            }
 
             // Chỉ số kháng công trình
             ctx.set_font("11px monospace");
@@ -549,7 +560,9 @@ pub fn render_selection_info_panel(
                     b.team == Team::Player && engine.player_tech.dark_matter_rockets;
                 let has_overload = b.team == Team::Player && engine.player_tech.overload_strike;
 
-                let eff_damage = if has_dark_rockets {
+                let eff_damage = if b.building_type == BuildingType::LaserArtillery {
+                    1.0 + (b.laser_stacks as f32) * 2.0
+                } else if has_dark_rockets {
                     b_damage * 1.4
                 } else {
                     b_damage
@@ -571,7 +584,32 @@ pub fn render_selection_info_panel(
                 );
 
                 ctx.set_font("11px monospace");
-                if has_dark_rockets || has_overload {
+                if b.building_type == BuildingType::Warship {
+                    let interval = b_cfg
+                        .map(|c| c.auto_spawn_interval)
+                        .filter(|&v| v > 0.0)
+                        .unwrap_or(engine.config.specialization.warship_spawn_interval);
+                    let rem = (interval - b.spawn_timer).max(0.0);
+                    ctx.set_fill_style_str("#38bdf8");
+                    let _ = ctx.fill_text(
+                        &format!(
+                            "🚀 CHIẾN HẠM DI ĐỘNG | TỰ ĐẺ QUÂN SAU: {:.1}s",
+                            rem
+                        ),
+                        x + 16.0,
+                        y + 120.0,
+                    );
+                } else if b.building_type == BuildingType::LaserArtillery {
+                    ctx.set_fill_style_str("#38bdf8");
+                    let _ = ctx.fill_text(
+                        &format!(
+                            "🔦 LASER STACK: {} | 🛡️ KHIÊN: {:.0}/{:.0}",
+                            b.laser_stacks, b.shield, b.max_shield
+                        ),
+                        x + 16.0,
+                        y + 120.0,
+                    );
+                } else if has_dark_rockets || has_overload {
                     ctx.set_fill_style_str("#f59e0b");
                     let mut upgrades_str = String::from("UPGRADES: ");
                     if has_dark_rockets {
@@ -588,7 +626,11 @@ pub fn render_selection_info_panel(
                 ctx.set_font("11px monospace");
                 ctx.set_fill_style_str("#64748b");
                 let _ = ctx.fill_text(
-                    "Targeting: Automatic hostile engagement",
+                    if b.speed > 0.0 {
+                        "Movable Structure: Right-Click Move/Attack | [A] Attack-Move"
+                    } else {
+                        "Targeting: Automatic hostile engagement"
+                    },
                     x + 16.0,
                     y + 142.0,
                 );
@@ -673,9 +715,29 @@ pub fn render_selection_info_panel(
                     cur_dmg, u.laser_stacks, u.attack_range
                 )
             } else if u.unit_type == UnitType::TaoistSwordmaster {
+                let realm = (u.cultivation_realm as usize).min(3);
+                let max_sw = engine.config.specialization.swordmaster_max_swords_per_realm[realm];
+                let dmg_bonus = engine.config.specialization.swordmaster_damage_bonus_per_realm[realm];
+                let eff_atk = u.attack_damage * (1.0 + dmg_bonus);
+                let realm_tag = match u.cultivation_realm {
+                    1 => " [NGUYÊN ANH]",
+                    2 => " [HÓA THẦN]",
+                    3 => " [ĐỘ KIẾP]",
+                    _ => "",
+                };
                 format!(
-                    "⚔️ ATK: {:.0} [ARCANE]   🎯 RNG: {:.0}   🗡️ KIẾM: {}/7",
-                    u.attack_damage, u.attack_range, u.flying_swords
+                    "⚔️ ATK: {:.0}{}   🎯 RNG: {:.0}   🗡️ KIẾM: {}/{}",
+                    eff_atk, realm_tag, u.attack_range, u.flying_swords, max_sw
+                )
+            } else if u.unit_type == UnitType::ForbiddenWarlock {
+                let cast_str = if u.cast_timer > 0.0 {
+                    format!("NIỆM CẤM CHÚ ({:.1}s)", u.cast_timer)
+                } else {
+                    "50% + 10%/s x5s".to_string()
+                };
+                format!(
+                    "🔮 CẤM CHÚ: {}   🎯 RNG: {:.0}   💥 R: {:.0}",
+                    cast_str, u.attack_range, u.aoe_radius
                 )
             } else if u.unit_type == UnitType::VoidWarlock {
                 let dps_pct = if u.percent_max_hp_dps > 0.0 {
@@ -692,6 +754,17 @@ pub fn render_selection_info_panel(
                 format!(
                     "⚔️ PHÁP TRẬN: {:.0}% MaxHP/s   🎯 RNG: {:.0}   ⚡ CD: {:.1}s",
                     dps_pct, u.attack_range, u.attack_cooldown
+                )
+            } else if u.unit_type == UnitType::SuperTitan {
+                format!(
+                    "⚔️ ATK: {:.0} + CHẤN ĐỘNG | 🛡️ MAX HIT: 5% HP",
+                    u.attack_damage
+                )
+            } else if u.unit_type == UnitType::BroodQueen {
+                let rem = (engine.config.specialization.brood_queen_spawn_interval - u.spawn_timer).max(0.0);
+                format!(
+                    "🥚 ĐẺ ACID BANELING SAU: {:.1}s   🏃 SPD: {:.0}",
+                    rem, u.speed
                 )
             } else if u.unit_type == UnitType::AcidBaneling {
                 format!(

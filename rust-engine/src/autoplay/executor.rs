@@ -1,7 +1,7 @@
 use super::placement::find_team_build_spot;
 use super::types::{AutoAction, AutoCondition};
 use crate::components::{BuildingType, FormationType, Team, UnitOrder, UnitType};
-use crate::resources::TechTreeState;
+use crate::resources::{SpecializationPath, TechTreeState};
 use crate::GameEngine;
 
 pub fn update_autoplay(engine: &mut GameEngine, dt: f32) {
@@ -217,6 +217,37 @@ pub const ALL_TECH_IDS: [&str; 19] = [
     "overload_strike",
 ];
 
+pub const EXTENDED_SCIENCE_TECHS: [&str; 3] = [
+    "warship_rapid_deploy",
+    "warship_heavy_ordnance",
+    "warship_reinforced_hull",
+];
+
+pub const EXTENDED_MAGIC_TECHS: [&str; 5] = [
+    "forbidden_awakening",
+    "forbidden_vitality",
+    "forbidden_quick_chant",
+    "swordmaster_enlightenment",
+    "swordmaster_immortal_body",
+];
+
+pub const EXTENDED_MONSTER_TECHS: [&str; 6] = [
+    "apex_mutation_boost",
+    "super_titan_colossus",
+    "super_titan_earthshaker",
+    "queen_rapid_spawning",
+    "queen_carapace",
+    "titan_swift_stride",
+];
+
+pub fn extended_techs_for_spec(spec: SpecializationPath) -> &'static [&'static str] {
+    match spec {
+        SpecializationPath::Science => &EXTENDED_SCIENCE_TECHS,
+        SpecializationPath::Magic => &EXTENDED_MAGIC_TECHS,
+        SpecializationPath::Monster => &EXTENDED_MONSTER_TECHS,
+    }
+}
+
 pub fn get_tech_prerequisite(tech_id: &str) -> Option<String> {
     match tech_id {
         "energy_shielding" => Some("focused_laser".to_string()),
@@ -242,6 +273,8 @@ pub fn can_train_unit(tech: &TechTreeState, u_type: UnitType) -> bool {
         UnitType::VoidWarlock => tech.void_cataclysm,
         UnitType::BehemothTitan => tech.behemoth_mutation,
         UnitType::AcidBaneling => tech.acid_banelings,
+        UnitType::BroodQueen => tech.chosen_specialization == Some(SpecializationPath::Monster),
+        UnitType::ForbiddenWarlock | UnitType::SuperTitan => false,
     }
 }
 
@@ -431,6 +464,31 @@ pub fn execute_action_for_team(
             }
 
             let team_tech = engine.team_tech(team);
+            if crate::simulation::is_full_tech_tree_unlocked(team_tech)
+                && team_tech.chosen_specialization.is_none()
+            {
+                let pref = engine
+                    .team_autoplay(team)
+                    .config
+                    .preferred_specialization
+                    .as_deref()
+                    .and_then(crate::simulation::parse_specialization)
+                    .unwrap_or_else(|| match team.index() % 3 {
+                        0 => SpecializationPath::Science,
+                        1 => SpecializationPath::Magic,
+                        _ => SpecializationPath::Monster,
+                    });
+                let tech_mut = engine.team_tech_mut(team);
+                if crate::simulation::process_choose_specialization(tech_mut, pref)
+                    && team == Team::Player
+                {
+                    engine.tech_dirty = true;
+                    engine.command_card_dirty = true;
+                }
+                return true;
+            }
+
+            let team_tech = engine.team_tech(team);
             if crate::simulation::is_tech_unlocked(team_tech, &target_tech) {
                 return true;
             }
@@ -560,6 +618,20 @@ pub fn execute_action_for_team(
                 }
             }
 
+            // Điều phối các công trình di động (Warship, LaserArtillery) cùng tiến quân
+            for b in engine.buildings.iter_mut() {
+                if b.team == team
+                    && b.speed > 0.0
+                    && b.build_progress >= 1.0
+                    && !matches!(b.order, UnitOrder::AttackTarget { .. })
+                {
+                    b.order = UnitOrder::AttackMove {
+                        x: target_pos.0,
+                        y: target_pos.1,
+                    };
+                }
+            }
+
             if team == Team::Player {
                 engine
                     .outgoing_events
@@ -618,27 +690,7 @@ pub fn try_team_auto_build(
     };
 
     let tech = engine.team_tech(team);
-
-    if tech.titan_alloy_plating {
-        building.resistances.physical = (building.resistances.physical + 0.20).min(0.80);
-    }
-    let mut hp_mult = 1.0;
-    if tech.fortified_blueprints {
-        hp_mult += 0.3;
-    }
-    if tech.titan_alloy_plating {
-        hp_mult += 0.25;
-    }
-    building.max_hp *= hp_mult;
-
-    let is_armed = engine
-        .config
-        .get_building(b_type)
-        .map(|c| c.turret_damage > 0.0)
-        .unwrap_or(false);
-    if is_armed && tech.dark_matter_rockets {
-        building.damage_type = crate::components::DamageType::Explosive;
-    }
+    crate::simulation::apply_tech_bonuses_to_building(&mut building, tech, &engine.config);
 
     engine.buildings.push(building);
 
@@ -721,6 +773,9 @@ pub fn parse_unit_type(s: &str) -> Option<UnitType> {
         "voidwarlock" | "warlock" => Some(UnitType::VoidWarlock),
         "behemothtitan" | "titan" => Some(UnitType::BehemothTitan),
         "acidbaneling" | "baneling" => Some(UnitType::AcidBaneling),
+        "broodqueen" | "queen" => Some(UnitType::BroodQueen),
+        "forbiddenwarlock" => Some(UnitType::ForbiddenWarlock),
+        "supertitan" => Some(UnitType::SuperTitan),
         _ => None,
     }
 }
@@ -733,6 +788,8 @@ pub fn parse_building_type(s: &str) -> Option<BuildingType> {
         "barracks" => Some(BuildingType::Barracks),
         "turrettower" | "turret" => Some(BuildingType::TurretTower),
         "energyconverter" | "converter" => Some(BuildingType::EnergyConverter),
+        "warship" => Some(BuildingType::Warship),
+        "laserartillery" | "lasertank" => Some(BuildingType::LaserArtillery),
         _ => None,
     }
 }

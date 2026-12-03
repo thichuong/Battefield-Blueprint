@@ -31,6 +31,14 @@ pub struct ActiveResearch {
     pub total_time: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpecializationPath {
+    Science,
+    Magic,
+    Monster,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct TechTreeState {
     // === NHÁNH KHOA HỌC (SCIENCE) ===
@@ -73,6 +81,43 @@ pub struct TechTreeState {
     pub current_research: Option<String>,
     pub research_progress: f32, // 0.0 -> 1.0
     pub research_total_time: f32,
+
+    // Hướng nâng cấp tối thượng (1 trong 3 sau khi hoàn thành toàn bộ cây công nghệ)
+    #[serde(default)]
+    pub chosen_specialization: Option<SpecializationPath>,
+
+    // === CÔNG NGHỆ MỞ RỘNG SAU KHI CHỌN HƯỚNG (EXTENDED SPECIALIZATION TECHS) ===
+    // 1. Khoa học (Science)
+    #[serde(default)]
+    pub warship_rapid_deploy: bool, // Giảm thời gian triệu hồi lính của Chiến hạm (-35%)
+    #[serde(default)]
+    pub warship_heavy_ordnance: bool, // Tăng uy lực pháo tên lửa Chiến hạm (+40% DMG, +15 AoE)
+    #[serde(default)]
+    pub warship_reinforced_hull: bool, // Tăng máu Chiến hạm (+40% Max HP)
+    // 2. Ma thuật (Magic)
+    #[serde(default)]
+    pub forbidden_awakening: bool, // Tăng tỉ lệ tiến hóa Cấm chú pháp sư (+30%)
+    #[serde(default)]
+    pub forbidden_vitality: bool, // Tăng máu Cấm chú pháp sư (+45% Max HP)
+    #[serde(default)]
+    pub forbidden_quick_chant: bool, // Giảm thời gian niệm chú Cấm chú (-45%)
+    #[serde(default)]
+    pub swordmaster_enlightenment: bool, // Tăng tỉ lệ đột phá tu vi Kiếm tiên (+25%)
+    #[serde(default)]
+    pub swordmaster_immortal_body: bool, // Tăng Max HP khi Kiếm tiên đột phá tu vi (+25% Max HP/cảnh giới)
+    // 3. Quái vật (Monster)
+    #[serde(default)]
+    pub apex_mutation_boost: bool, // Tăng tỉ lệ sinh Siêu Titan (+25%)
+    #[serde(default)]
+    pub super_titan_colossus: bool, // Tăng máu Siêu Titan (+40% Max HP)
+    #[serde(default)]
+    pub super_titan_earthshaker: bool, // Tăng sát thương rung chấn Siêu Titan (+50%)
+    #[serde(default)]
+    pub queen_rapid_spawning: bool, // Tăng tốc độ đẻ bọ AcidBaneling (-35% thời gian)
+    #[serde(default)]
+    pub queen_carapace: bool, // Tăng máu Bọ Nữ Hoàng (+45% Max HP)
+    #[serde(default)]
+    pub titan_swift_stride: bool, // Tăng tốc độ di chuyển Titan & Siêu Titan (+35%)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

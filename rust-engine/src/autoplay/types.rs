@@ -108,6 +108,8 @@ pub struct AutoPlayConfig {
     #[serde(default)]
     pub preferred_formation: FormationType,
     #[serde(default)]
+    pub preferred_specialization: Option<String>,
+    #[serde(default)]
     pub turret_defense: TurretDefenseLine,
     pub loops: Vec<AutoLoop>,
 }
@@ -283,6 +285,7 @@ impl AutoPlayConfig {
             enabled: false,
             priority_techs: Vec::new(),
             preferred_formation: FormationType::Line,
+            preferred_specialization: None,
             turret_defense,
             loops: vec![production_loop, military_loop],
         }

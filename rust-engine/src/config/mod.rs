@@ -22,6 +22,9 @@ impl GameConfig {
             crate::components::UnitType::VoidWarlock => "VoidWarlock",
             crate::components::UnitType::BehemothTitan => "BehemothTitan",
             crate::components::UnitType::AcidBaneling => "AcidBaneling",
+            crate::components::UnitType::ForbiddenWarlock => "ForbiddenWarlock",
+            crate::components::UnitType::SuperTitan => "SuperTitan",
+            crate::components::UnitType::BroodQueen => "BroodQueen",
         }
     }
 
@@ -33,6 +36,8 @@ impl GameConfig {
             crate::components::BuildingType::Barracks => "Barracks",
             crate::components::BuildingType::TurretTower => "TurretTower",
             crate::components::BuildingType::EnergyConverter => "EnergyConverter",
+            crate::components::BuildingType::Warship => "Warship",
+            crate::components::BuildingType::LaserArtillery => "LaserArtillery",
         }
     }
 
@@ -244,6 +249,11 @@ impl GameConfig {
             percent_max_hp_dps: cfg.percent_max_hp_dps,
             hit_flash_timer: 0.0,
             anim_state: crate::components::UnitAnimState::Idle,
+            cultivation_realm: 0,
+            cast_timer: 0.0,
+            cast_target: None,
+            spawn_timer: 0.0,
+            tremor_timer: 0.0,
         }
     }
 
@@ -275,6 +285,12 @@ impl GameConfig {
             turret_damage_type: DamageType::Physical,
             turret_projectile_speed: 0.0,
             territory_radius: TERRITORY_RADIUS_STANDARD,
+            speed: 0.0,
+            max_shield: 0.0,
+            shield_recharge_interval: 0.0,
+            turret_aoe_radius: 0.0,
+            auto_spawn_interval: 0.0,
+            auto_spawn_units: Vec::new(),
         };
         let cfg = self.get_building(b_type).unwrap_or(&default_cfg);
 
@@ -284,6 +300,8 @@ impl GameConfig {
             building_type: b_type,
             x,
             y,
+            prev_x: x,
+            prev_y: y,
             width: cfg.width,
             height: cfg.height,
             hp: cfg.hp,
@@ -299,6 +317,16 @@ impl GameConfig {
             training_queue: Vec::new(),
             training_timer: 0.0,
             hit_flash_timer: 0.0,
+            speed: cfg.speed,
+            facing_right: team == Team::Player,
+            order: UnitOrder::Idle,
+            shield: cfg.max_shield,
+            max_shield: cfg.max_shield,
+            shield_timer: 0.0,
+            laser_target_id: None,
+            laser_stacks: 0,
+            last_attack_pos: None,
+            spawn_timer: 0.0,
         }
     }
 

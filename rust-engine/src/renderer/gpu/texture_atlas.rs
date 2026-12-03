@@ -4,7 +4,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 use crate::components::BuildingType;
 use crate::renderer::gpu_cache::{GpuCacheManager, NUM_COLOR_VARIANTS};
 
-pub const ATLAS_WIDTH: u32 = 2048;
+pub const ATLAS_WIDTH: u32 = 4096;
 pub const ATLAS_HEIGHT: u32 = 4096;
 
 pub struct UvRect {
@@ -167,7 +167,7 @@ impl TextureAtlas {
         cur_y += row_h + 8.0;
         row_h = 0.0;
 
-        // 6. Công trình (6 types x 9 colors)
+        // 6. Công trình (8 types x 9 colors)
         let all_buildings = [
             BuildingType::CommandCenter,
             BuildingType::SupplyDepot,
@@ -175,6 +175,8 @@ impl TextureAtlas {
             BuildingType::Barracks,
             BuildingType::TurretTower,
             BuildingType::EnergyConverter,
+            BuildingType::Warship,
+            BuildingType::LaserArtillery,
         ];
 
         let mut building_uvs = Vec::with_capacity(all_buildings.len());

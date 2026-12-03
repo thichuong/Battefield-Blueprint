@@ -193,7 +193,10 @@ pub fn create_tactical_snapshot(engine: &GameEngine, team: Team) -> TacticalSnap
                 snap.my_combat_max_hp += u.max_hp;
 
                 match u.unit_type {
-                    UnitType::ShockTrooper | UnitType::Vanguard | UnitType::BehemothTitan => {
+                    UnitType::ShockTrooper
+                    | UnitType::Vanguard
+                    | UnitType::BehemothTitan
+                    | UnitType::SuperTitan => {
                         snap.my_frontline += 1;
                     }
                     UnitType::Rifleman | UnitType::LaserMarksman | UnitType::DarkRocketeer => {
@@ -201,6 +204,8 @@ pub fn create_tactical_snapshot(engine: &GameEngine, team: Team) -> TacticalSnap
                     }
                     UnitType::TaoistSwordmaster
                     | UnitType::VoidWarlock
+                    | UnitType::ForbiddenWarlock
+                    | UnitType::BroodQueen
                     | UnitType::AcidBaneling => {
                         snap.my_magic += 1;
                     }
@@ -215,7 +220,7 @@ pub fn create_tactical_snapshot(engine: &GameEngine, team: Team) -> TacticalSnap
             } else {
                 snap.opp_combat += 1;
                 match u.unit_type {
-                    UnitType::Vanguard | UnitType::BehemothTitan => {
+                    UnitType::Vanguard | UnitType::BehemothTitan | UnitType::SuperTitan => {
                         snap.opp_heavy_tanks += 1;
                     }
                     UnitType::LaserMarksman | UnitType::DarkRocketeer => {
@@ -227,8 +232,10 @@ pub fn create_tactical_snapshot(engine: &GameEngine, team: Team) -> TacticalSnap
                     u.unit_type,
                     UnitType::DarkRocketeer
                         | UnitType::VoidWarlock
+                        | UnitType::ForbiddenWarlock
                         | UnitType::AcidBaneling
                         | UnitType::BehemothTitan
+                        | UnitType::SuperTitan
                 ) {
                     snap.opp_aoe_threat += 1;
                 }
@@ -278,6 +285,12 @@ pub fn create_tactical_snapshot(engine: &GameEngine, team: Team) -> TacticalSnap
                     }
                 }
                 BuildingType::TurretTower => snap.my_turrets += 1,
+                BuildingType::Warship | BuildingType::LaserArtillery => {
+                    snap.my_combat += 1;
+                    snap.my_artillery += 1;
+                    snap.my_combat_total_hp += b.hp;
+                    snap.my_combat_max_hp += b.max_hp;
+                }
                 _ => {}
             }
         } else if is_hostile {
@@ -294,6 +307,13 @@ pub fn create_tactical_snapshot(engine: &GameEngine, team: Team) -> TacticalSnap
                 snap.opp_ccs += 1;
             } else if b.building_type == BuildingType::TurretTower {
                 snap.opp_turrets += 1;
+            } else if matches!(
+                b.building_type,
+                BuildingType::Warship | BuildingType::LaserArtillery
+            ) {
+                snap.opp_combat += 1;
+                snap.opp_artillery += 1;
+                snap.opp_aoe_threat += 1;
             }
         }
     }
@@ -390,11 +410,13 @@ pub fn extract_state_vector_for_team(engine: &GameEngine, team: Team) -> Vec<f32
             - 1.0;
     s.push(mil_ratio);
 
-    // 17-18. Số công nghệ đã mở khóa của phe mình vs đối thủ (19 công nghệ)
+    // 17-18. Tiến độ công nghệ phe mình vs đối thủ (19 cơ bản + 0.35 tỉ lệ mở rộng sau chuyên hóa)
     let my_unlocked = count_unlocked_techs(my_tech);
     let opp_unlocked = count_unlocked_techs(opp_tech);
-    s.push((my_unlocked as f32 / 19.0).clamp(0.0, 1.0));
-    s.push((opp_unlocked as f32 / 19.0).clamp(0.0, 1.0));
+    let my_ext_ratio = extended_tech_progress(my_tech);
+    let opp_ext_ratio = extended_tech_progress(opp_tech);
+    s.push((my_unlocked as f32 / 19.0 + my_ext_ratio * 0.35).clamp(0.0, 1.35));
+    s.push((opp_unlocked as f32 / 19.0 + opp_ext_ratio * 0.35).clamp(0.0, 1.35));
 
     // 19. Căn cứ phe mình có đang bị đe dọa trực tiếp
     s.push(if snap.base_threat { 1.0 } else { 0.0 });
@@ -423,11 +445,26 @@ pub fn extract_state_vector_for_team(engine: &GameEngine, team: Team) -> Vec<f32
     // 26. Tỷ lệ hàng đợi nghiên cứu đang hoạt động (0..4)
     s.push((my_tech.active_researches.len() as f32 / 4.0).clamp(0.0, 1.0));
 
-    // 27-30. Tiến độ 4 nhánh công nghệ riêng biệt
+    // 27-30. Tiến độ 4 nhánh công nghệ riêng biệt (+ tín hiệu hướng chuyên hóa & mở rộng)
     let (sci, mag, mon, log) = count_branch_techs(my_tech);
-    s.push((sci as f32 / 4.0).clamp(0.0, 1.0));
-    s.push((mag as f32 / 4.0).clamp(0.0, 1.0));
-    s.push((mon as f32 / 4.0).clamp(0.0, 1.0));
+    let sci_spec_bonus = if my_tech.chosen_specialization == Some(crate::resources::SpecializationPath::Science) {
+        0.25 + my_ext_ratio * 0.50
+    } else {
+        0.0
+    };
+    let mag_spec_bonus = if my_tech.chosen_specialization == Some(crate::resources::SpecializationPath::Magic) {
+        0.25 + my_ext_ratio * 0.50
+    } else {
+        0.0
+    };
+    let mon_spec_bonus = if my_tech.chosen_specialization == Some(crate::resources::SpecializationPath::Monster) {
+        0.25 + my_ext_ratio * 0.50
+    } else {
+        0.0
+    };
+    s.push(((sci as f32 / 4.0) + sci_spec_bonus).clamp(0.0, 1.75));
+    s.push(((mag as f32 / 4.0) + mag_spec_bonus).clamp(0.0, 1.75));
+    s.push(((mon as f32 / 4.0) + mon_spec_bonus).clamp(0.0, 1.75));
     s.push((log as f32 / 7.0).clamp(0.0, 1.0));
 
     // 31. Tỷ lệ % HP trung bình của các CommandCenter phe mình
@@ -554,18 +591,17 @@ pub fn extract_state_vector_for_team(engine: &GameEngine, team: Team) -> Vec<f32
     };
     s.push(norm_safe_dist);
 
-    // 61. Trạng thái công nghệ nhánh Ma thuật cấp cao (void_cataclysm)
-    s.push(if my_tech.void_cataclysm { 1.0 } else { 0.0 });
+    // 61. Trạng thái công nghệ nhánh Ma thuật cấp cao (void_cataclysm + chuyên hóa Magic)
+    let mag_apex = (if my_tech.void_cataclysm { 1.0 } else { 0.0 }) + mag_spec_bonus;
+    s.push(mag_apex.clamp(0.0, 1.75));
 
-    // 62. Trạng thái công nghệ nhánh Quái vật cấp cao (behemoth_mutation)
-    s.push(if my_tech.behemoth_mutation { 1.0 } else { 0.0 });
+    // 62. Trạng thái công nghệ nhánh Quái vật cấp cao (behemoth_mutation + chuyên hóa Monster)
+    let mon_apex = (if my_tech.behemoth_mutation { 1.0 } else { 0.0 }) + mon_spec_bonus;
+    s.push(mon_apex.clamp(0.0, 1.75));
 
-    // 63. Trạng thái công nghệ nhánh Khoa học cấp cao (dark_matter_rockets)
-    s.push(if my_tech.dark_matter_rockets {
-        1.0
-    } else {
-        0.0
-    });
+    // 63. Trạng thái công nghệ nhánh Khoa học cấp cao (dark_matter_rockets + chuyên hóa Science)
+    let sci_apex = (if my_tech.dark_matter_rockets { 1.0 } else { 0.0 }) + sci_spec_bonus;
+    s.push(sci_apex.clamp(0.0, 1.75));
 
     // 64. Trạng thái sẵn sàng tổng lực công kích (Macro Readiness: kinh tế mạnh + quân lực dồi dào)
     let macro_readiness =
@@ -660,4 +696,63 @@ pub fn count_branch_techs(tech: &crate::resources::TechTreeState) -> (usize, usi
 pub fn count_unlocked_techs(tech: &crate::resources::TechTreeState) -> usize {
     let (sci, mag, mon, log) = count_branch_techs(tech);
     sci + mag + mon + log
+}
+
+pub fn count_extended_techs(tech: &crate::resources::TechTreeState) -> usize {
+    let mut cnt = 0;
+    if tech.warship_rapid_deploy {
+        cnt += 1;
+    }
+    if tech.warship_heavy_ordnance {
+        cnt += 1;
+    }
+    if tech.warship_reinforced_hull {
+        cnt += 1;
+    }
+    if tech.forbidden_awakening {
+        cnt += 1;
+    }
+    if tech.forbidden_vitality {
+        cnt += 1;
+    }
+    if tech.forbidden_quick_chant {
+        cnt += 1;
+    }
+    if tech.swordmaster_enlightenment {
+        cnt += 1;
+    }
+    if tech.swordmaster_immortal_body {
+        cnt += 1;
+    }
+    if tech.apex_mutation_boost {
+        cnt += 1;
+    }
+    if tech.super_titan_colossus {
+        cnt += 1;
+    }
+    if tech.super_titan_earthshaker {
+        cnt += 1;
+    }
+    if tech.queen_rapid_spawning {
+        cnt += 1;
+    }
+    if tech.queen_carapace {
+        cnt += 1;
+    }
+    if tech.titan_swift_stride {
+        cnt += 1;
+    }
+    cnt
+}
+
+pub fn extended_tech_progress(tech: &crate::resources::TechTreeState) -> f32 {
+    let Some(spec) = tech.chosen_specialization else {
+        return 0.0;
+    };
+    let max_ext = match spec {
+        crate::resources::SpecializationPath::Science => 3.0,
+        crate::resources::SpecializationPath::Magic => 5.0,
+        crate::resources::SpecializationPath::Monster => 6.0,
+    };
+    (count_extended_techs(tech) as f32 / max_ext).clamp(0.0, 1.0)
 }

@@ -39,6 +39,15 @@ pub fn render_magic_circles(engine: &GameEngine) {
             let _ =
                 ctx.draw_image_with_html_canvas_element(&cache.magic_circle_canvas, -96.0, -96.0);
             ctx.restore();
+            if circle.is_forbidden {
+                ctx.save();
+                ctx.set_stroke_style_str(&format!("rgba(244, 63, 94, {})", alpha));
+                ctx.set_line_width(2.5);
+                ctx.begin_path();
+                let _ = ctx.arc(cx, cy, r, 0.0, std::f64::consts::PI * 2.0);
+                ctx.stroke();
+                ctx.restore();
+            }
             continue;
         }
 
@@ -540,5 +549,35 @@ pub fn render_particles(engine: &GameEngine) {
         ctx.begin_path();
         let _ = ctx.arc(p.x as f64, p.y as f64, sz, 0.0, std::f64::consts::PI * 2.0);
         ctx.fill();
+    }
+}
+
+pub fn render_shockwaves(engine: &GameEngine) {
+    let ctx = match engine.context.as_ref() {
+        Some(c) => c,
+        None => return,
+    };
+    for sw in &engine.shockwaves {
+        if !engine
+            .camera
+            .is_point_visible(sw.x, sw.y, sw.max_radius + 20.0)
+        {
+            continue;
+        }
+        if !engine.fog.is_visible(sw.x, sw.y) {
+            continue;
+        }
+        let progress = (1.0 - sw.lifetime / sw.max_lifetime.max(0.01)).clamp(0.0, 1.0) as f64;
+        let alpha = (1.0 - progress) * 0.85;
+        let radius = (sw.max_radius as f64) * (0.2 + 0.8 * progress);
+
+        ctx.save();
+        ctx.set_global_alpha(alpha);
+        ctx.set_stroke_style_str(sw.color.to_hex());
+        ctx.set_line_width(3.0 * (1.0 - progress * 0.5));
+        ctx.begin_path();
+        let _ = ctx.arc(sw.x as f64, sw.y as f64, radius, 0.0, std::f64::consts::PI * 2.0);
+        ctx.stroke();
+        ctx.restore();
     }
 }

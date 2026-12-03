@@ -9,7 +9,7 @@ import {
   Sparkles,
   Bug,
 } from 'lucide-react';
-import { TechState } from '../bridge/wasmBridge';
+import { TechState, SpecializationPath } from '../bridge/wasmBridge';
 
 interface TechTreeModalProps {
   isOpen: boolean;
@@ -18,6 +18,7 @@ interface TechTreeModalProps {
   minerals: number;
   energy: number;
   onResearch: (techId: string) => void;
+  onChooseSpecialization?: (path: SpecializationPath) => void;
   priorityTechs?: string[];
   onTogglePriorityTech?: (techId: string) => void;
   autoPause?: boolean;
@@ -37,6 +38,7 @@ export interface TechNode {
   damageTypeBadge?: { label: string; color: string };
   resistanceBadge?: { label: string; color: string };
   requires?: string;
+  requiredSpecialization?: SpecializationPath;
 }
 
 export const TECH_NODES: TechNode[] = [
@@ -262,6 +264,194 @@ export const TECH_NODES: TechNode[] = [
     requires: 'magnetic_rounds',
     desc: 'Toàn quân di chuyển nhanh hơn +20%.',
   },
+  {
+    id: 'superheated_blades',
+    name: 'Siêu Nhiệt Kiếm Plasma',
+    subBranch: 'VŨ TRANG',
+    majorBranch: 'logistics',
+    minerals: 350,
+    energy: 300,
+    time: 30,
+    damageTypeBadge: { label: '⚡ +35% SÁT THƯƠNG', color: 'bg-cyan-950 text-cyan-300 border-cyan-600' },
+    desc: 'Tăng +35% sát thương Plasma cho STRIKER // SHOCK TROOPER.',
+  },
+  // ==========================================
+  // 5. CÔNG NGHỆ MỞ RỘNG KHOA HỌC (SCIENCE SPEC)
+  // ==========================================
+  {
+    id: 'warship_rapid_deploy',
+    name: 'Triển Khai Thần Tốc',
+    subBranch: 'MỞ RỘNG CHUYÊN HÓA KHOA HỌC',
+    majorBranch: 'science',
+    minerals: 350,
+    energy: 300,
+    time: 22,
+    requiredSpecialization: 'science',
+    damageTypeBadge: { label: '⏱ -35% COOLDOWN TRIỆU HỒI', color: 'bg-cyan-950 text-cyan-300 border-cyan-500' },
+    desc: 'Giảm 35% thời gian tự sản xuất đội lính Khoa học của Chiến Hạm (Warship).',
+  },
+  {
+    id: 'warship_heavy_ordnance',
+    name: 'Pháo Kích Hạt Nhân Chiến Hạm',
+    subBranch: 'MỞ RỘNG CHUYÊN HÓA KHOA HỌC',
+    majorBranch: 'science',
+    minerals: 400,
+    energy: 350,
+    time: 24,
+    requiredSpecialization: 'science',
+    damageTypeBadge: { label: '🚀 +40% UY LỰC ROCKET', color: 'bg-orange-950 text-orange-300 border-orange-500' },
+    desc: 'Tăng +40% sát thương đạn Rocket và +15px bán kính nổ AoE cho Chiến Hạm.',
+  },
+  {
+    id: 'warship_reinforced_hull',
+    name: 'Thân Tàu Siêu Hợp Kim',
+    subBranch: 'MỞ RỘNG CHUYÊN HÓA KHOA HỌC',
+    majorBranch: 'science',
+    minerals: 380,
+    energy: 320,
+    time: 22,
+    requiredSpecialization: 'science',
+    resistanceBadge: { label: '🛡 +40% MAX HP CHIẾN HẠM', color: 'bg-cyan-950 text-cyan-300 border-cyan-500' },
+    desc: 'Tăng +40% máu tối đa cho toàn bộ Chiến Hạm hiện có và mới đóng.',
+  },
+  // ==========================================
+  // 6. CÔNG NGHỆ MỞ RỘNG MA THUẬT (MAGIC SPEC)
+  // ==========================================
+  {
+    id: 'forbidden_awakening',
+    name: 'Thức Tỉnh Cấm Chú',
+    subBranch: 'MỞ RỘNG CHUYÊN HÓA MA THUẬT',
+    majorBranch: 'magic',
+    minerals: 340,
+    energy: 300,
+    time: 20,
+    requiredSpecialization: 'magic',
+    damageTypeBadge: { label: '🔮 +30% TỈ LỆ TIẾN HÓA', color: 'bg-purple-950 text-purple-300 border-purple-500' },
+    desc: 'Tăng thêm +30% tỉ lệ tiến hóa từ VoidWarlock thành Cấm Chú Pháp Sư khi hạ gục địch.',
+  },
+  {
+    id: 'forbidden_vitality',
+    name: 'Huyết Mạch Cấm Chú',
+    subBranch: 'MỞ RỘNG CHUYÊN HÓA MA THUẬT',
+    majorBranch: 'magic',
+    minerals: 360,
+    energy: 320,
+    time: 22,
+    requiredSpecialization: 'magic',
+    resistanceBadge: { label: '💜 +45% MAX HP CẤM CHÚ', color: 'bg-purple-950 text-purple-300 border-purple-500' },
+    desc: 'Tăng +45% máu tối đa cho Cấm Chú Pháp Sư (ForbiddenWarlock).',
+  },
+  {
+    id: 'forbidden_quick_chant',
+    name: 'Tức Niệm Chân Ngôn',
+    subBranch: 'MỞ RỘNG CHUYÊN HÓA MA THUẬT',
+    majorBranch: 'magic',
+    minerals: 400,
+    energy: 360,
+    time: 24,
+    requiredSpecialization: 'magic',
+    damageTypeBadge: { label: '⚡ -45% THỜI GIAN NIỆM CHÚ', color: 'bg-fuchsia-950 text-fuchsia-300 border-fuchsia-500' },
+    desc: 'Giảm 45% thời gian niệm phép Cấm Chú Ma Pháp (từ 2.0s xuống còn 1.1s).',
+  },
+  {
+    id: 'swordmaster_enlightenment',
+    name: 'Đốn Ngộ Kiếm Đạo',
+    subBranch: 'MỞ RỘNG CHUYÊN HÓA MA THUẬT',
+    majorBranch: 'magic',
+    minerals: 350,
+    energy: 310,
+    time: 20,
+    requiredSpecialization: 'magic',
+    damageTypeBadge: { label: '⚔️ +25% TỈ LỆ ĐỘT PHÁ', color: 'bg-amber-950 text-amber-300 border-amber-500' },
+    desc: 'Tăng thêm +25% tỉ lệ đột phá cảnh giới tu vi (Nguyên Anh -> Hóa Thần -> Độ Kiếp) khi diệt địch.',
+  },
+  {
+    id: 'swordmaster_immortal_body',
+    name: 'Kiếm Thể Bất Diệt',
+    subBranch: 'MỞ RỘNG CHUYÊN HÓA MA THUẬT',
+    majorBranch: 'magic',
+    minerals: 380,
+    energy: 340,
+    time: 24,
+    requiredSpecialization: 'magic',
+    resistanceBadge: { label: '✨ +25% MAX HP / CẢNH GIỚI', color: 'bg-amber-950 text-amber-300 border-amber-500' },
+    desc: 'Mỗi lần Kiếm Tiên đột phá tu vi sẽ tăng +25% Máu tối đa vĩnh viễn và hồi mạnh sinh lực.',
+  },
+  // ==========================================
+  // 7. CÔNG NGHỆ MỞ RỘNG QUÁI VẬT (MONSTER SPEC)
+  // ==========================================
+  {
+    id: 'apex_mutation_boost',
+    name: 'Đột Biến Đỉnh Cấp',
+    subBranch: 'MỞ RỘNG CHUYÊN HÓA QUÁI VẬT',
+    majorBranch: 'monster',
+    minerals: 360,
+    energy: 300,
+    time: 20,
+    requiredSpecialization: 'monster',
+    damageTypeBadge: { label: '🦖 +25% TỈ LỆ SIÊU TITAN', color: 'bg-orange-950 text-orange-300 border-orange-500' },
+    desc: 'Tăng thêm +25% tỉ lệ ngẫu nhiên sinh ra Siêu Titan khi sản xuất BehemothTitan.',
+  },
+  {
+    id: 'super_titan_colossus',
+    name: 'Thân Xác Cự Thần',
+    subBranch: 'MỞ RỘNG CHUYÊN HÓA QUÁI VẬT',
+    majorBranch: 'monster',
+    minerals: 420,
+    energy: 350,
+    time: 25,
+    requiredSpecialization: 'monster',
+    resistanceBadge: { label: '🛡 +40% MAX HP SIÊU TITAN', color: 'bg-orange-950 text-orange-300 border-orange-500' },
+    desc: 'Tăng +40% máu tối đa cho Siêu Titan (khuếch đại ngưỡng trần 5% Max HP mỗi đòn).',
+  },
+  {
+    id: 'super_titan_earthshaker',
+    name: 'Địa Chấn Hủy Diệt',
+    subBranch: 'MỞ RỘNG CHUYÊN HÓA QUÁI VẬT',
+    majorBranch: 'monster',
+    minerals: 400,
+    energy: 340,
+    time: 24,
+    requiredSpecialization: 'monster',
+    damageTypeBadge: { label: '💥 +50% SÁT THƯƠNG RUNG CHẤN', color: 'bg-rose-950 text-rose-300 border-rose-500' },
+    desc: 'Tăng +50% sát thương chấn động AoE khi Siêu Titan di chuyển và tấn công.',
+  },
+  {
+    id: 'queen_rapid_spawning',
+    name: 'Ổ Ấp Siêu Tốc',
+    subBranch: 'MỞ RỘNG CHUYÊN HÓA QUÁI VẬT',
+    majorBranch: 'monster',
+    minerals: 320,
+    energy: 280,
+    time: 20,
+    requiredSpecialization: 'monster',
+    damageTypeBadge: { label: '🪲 +35% TỐC ĐỘ ĐẺ BỌ', color: 'bg-lime-950 text-lime-300 border-lime-500' },
+    desc: 'Giảm 35% thời gian hồi đẻ bọ AcidBaneling của Bọ Nữ Hoàng.',
+  },
+  {
+    id: 'queen_carapace',
+    name: 'Giáp Vỏ Nữ Hoàng',
+    subBranch: 'MỞ RỘNG CHUYÊN HÓA QUÁI VẬT',
+    majorBranch: 'monster',
+    minerals: 340,
+    energy: 290,
+    time: 22,
+    requiredSpecialization: 'monster',
+    resistanceBadge: { label: '🧬 +45% MAX HP NỮ HOÀNG', color: 'bg-emerald-950 text-emerald-300 border-emerald-500' },
+    desc: 'Tăng +45% máu tối đa cho Bọ Nữ Hoàng (BroodQueen).',
+  },
+  {
+    id: 'titan_swift_stride',
+    name: 'Thần Hành Cự Thú',
+    subBranch: 'MỞ RỘNG CHUYÊN HÓA QUÁI VẬT',
+    majorBranch: 'monster',
+    minerals: 350,
+    energy: 300,
+    time: 20,
+    requiredSpecialization: 'monster',
+    damageTypeBadge: { label: '💨 +35% TỐC CHẠY TITAN', color: 'bg-amber-950 text-amber-300 border-amber-500' },
+    desc: 'Tăng +35% tốc độ di chuyển cho cả BehemothTitan và Siêu Titan.',
+  },
 ];
 
 // =========================================================================
@@ -481,11 +671,20 @@ export const TechTreeModal: React.FC<TechTreeModalProps> = ({
   minerals,
   energy,
   onResearch,
+  onChooseSpecialization,
   priorityTechs = [],
   onTogglePriorityTech,
   autoPause = true,
 }) => {
   const [activeTab, setActiveTab] = useState<MajorBranch>('science');
+
+  const baseNodes = useMemo(() => TECH_NODES.filter((n) => !n.requiredSpecialization), []);
+  const unlockedCount = useMemo(() => {
+    if (!techState) return 0;
+    return baseNodes.filter((n) => !!(techState as any)[n.id]).length;
+  }, [techState, baseNodes]);
+  const isFullTree = unlockedCount >= baseNodes.length;
+  const chosenSpec = techState?.chosen_specialization ?? null;
 
   const isUnlocked = useCallback(
     (id: string): boolean => {
@@ -595,6 +794,112 @@ export const TechTreeModal: React.FC<TechTreeModalProps> = ({
           </div>
         </div>
 
+        {/* Khung Chọn Hướng Chuyên Hóa Tối Thượng (Mở sau khi đủ 19/19 công nghệ, chỉ chọn 1 trong 3) */}
+        <div className="px-6 py-3 bg-slate-950/80 border-b border-cyan-900/50 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div className="flex items-center gap-2.5 font-mono">
+              <span className="text-xs md:text-sm font-black tracking-wider text-amber-300">
+                ⚡ CHUYÊN HÓA TỐI THƯỢNG // CHỌN 1 TRONG 3 HƯỚNG ({unlockedCount}/{baseNodes.length} TECH)
+              </span>
+              {chosenSpec ? (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/60">
+                  ĐÃ KÍCH HOẠT: {chosenSpec.toUpperCase()}
+                </span>
+              ) : isFullTree ? (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-500 animate-pulse">
+                  SẴN SÀNG CHỌN HƯỚNG NÂNG CẤP!
+                </span>
+              ) : (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-700">
+                  MỞ KHÓA ĐỦ 19/19 CÔNG NGHỆ ĐỂ CHỌN
+                </span>
+              )}
+            </div>
+            <span className="text-[11px] font-mono text-slate-400">
+              Lưu ý: Chỉ được chọn 1 nhánh, 2 nhánh còn lại sẽ bị khóa vĩnh viễn.
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {[
+              {
+                id: 'science' as SpecializationPath,
+                title: '🔬 KHOA HỌC',
+                accent: 'cyan',
+                desc: 'Mở khóa Chiến Hạm (Công trình di động, bắn Rocket, tự đẻ 2 Vanguard + 2 Laser + 2 Rocket) & Xe Pháo Lazer (di động, tia Laser + Khiên).',
+              },
+              {
+                id: 'magic' as SpecializationPath,
+                title: '🔮 MA THUẬT',
+                accent: 'purple',
+                desc: 'Warlock giết địch tiến hóa Cấm Chú Pháp Sư (niệm 2s nổ 50% MaxHP + 10%/s x5s); Kiếm Tiên tăng tu vi Nguyên Anh / Hóa Thần / Độ Kiếp (8/9/10 kiếm).',
+              },
+              {
+                id: 'monster' as SpecializationPath,
+                title: '🧬 QUÁI VẬT',
+                accent: 'amber',
+                desc: 'Titan có tỉ lệ sinh Siêu Titan (max dmg nhận 5% MaxHP/hit, chấn động khi đi & đánh); mở khóa Bọ Nữ Hoàng đẻ AcidBaneling trong Barracks.',
+              },
+            ].map((spec) => {
+              const isSelected = chosenSpec === spec.id;
+              const isLockedOut = (chosenSpec !== null && !isSelected) || !isFullTree;
+              const canSelect = isFullTree && chosenSpec === null;
+
+              const borderClass = isSelected
+                ? 'border-emerald-400 bg-emerald-950/35 shadow-[0_0_15px_rgba(16,185,129,0.25)]'
+                : canSelect
+                ? spec.accent === 'cyan'
+                  ? 'border-cyan-500/70 bg-cyan-950/25 hover:border-cyan-300'
+                  : spec.accent === 'purple'
+                  ? 'border-purple-500/70 bg-purple-950/25 hover:border-purple-300'
+                  : 'border-amber-500/70 bg-amber-950/25 hover:border-amber-300'
+                : 'border-slate-800 bg-slate-900/50 opacity-55';
+
+              return (
+                <div
+                  key={spec.id}
+                  className={`rounded-xl border p-3 flex flex-col justify-between gap-2 transition-all ${borderClass}`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-black text-xs md:text-sm text-slate-100">
+                        {spec.title}
+                      </span>
+                      {isSelected && (
+                        <span className="text-[10px] font-mono font-bold text-emerald-300 bg-emerald-900/60 px-1.5 py-0.5 rounded">
+                          ✓ ĐÃ CHỌN
+                        </span>
+                      )}
+                      {chosenSpec !== null && !isSelected && (
+                        <span className="text-[10px] font-mono font-bold text-rose-400 bg-rose-950/60 px-1.5 py-0.5 rounded">
+                          🔒 ĐÃ KHÓA
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-300 mt-1 leading-snug">{spec.desc}</p>
+                  </div>
+                  {canSelect && onChooseSpecialization && (
+                    <button
+                      onClick={() => {
+                        onChooseSpecialization(spec.id);
+                        setActiveTab(spec.id.toLowerCase() as MajorBranch);
+                      }}
+                      className="w-full py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-mono font-black text-xs transition-all cursor-pointer active:scale-95"
+                    >
+                      CHỌN HƯỚNG NÀY
+                    </button>
+                  )}
+                  {isLockedOut && !isSelected && chosenSpec === null && (
+                    <div className="text-[10px] font-mono text-slate-500 flex items-center gap-1">
+                      <Lock className="w-3 h-3" /> Cần mở đủ 19/19 Tech
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
         {/* 4 Tabs Chuyển Nhánh Tiến Hóa */}
         <div className="grid grid-cols-4 border-b border-cyan-900/60 bg-slate-950/60 font-mono text-sm font-bold shrink-0">
           <button
@@ -698,7 +1003,11 @@ export const TechTreeModal: React.FC<TechTreeModalProps> = ({
                     const researching = !!researchItem;
                     const progress = researchItem ? researchItem.progress : 0;
                     const isOtherResearchingInBranch = isBranchResearching(node.majorBranch, node.id);
-                    const lockedByReq = Boolean(node.requires && !isUnlocked(node.requires));
+                    const lockedBySpec = Boolean(
+                      node.requiredSpecialization && chosenSpec !== node.requiredSpecialization
+                    );
+                    const lockedByReq =
+                      Boolean(node.requires && !isUnlocked(node.requires)) || lockedBySpec;
                     const canAfford = minerals >= node.minerals && energy >= node.energy;
 
                     let status: 'unlocked' | 'researching' | 'available' | 'locked' = 'available';
@@ -713,7 +1022,19 @@ export const TechTreeModal: React.FC<TechTreeModalProps> = ({
                     }
 
                     const reqNode = node.requires ? TECH_NODES.find((n) => n.id === node.requires) : undefined;
-                    const prerequisiteName = reqNode ? reqNode.name : node.requires;
+                    const specLabel =
+                      node.requiredSpecialization === 'science'
+                        ? 'Khoa Học'
+                        : node.requiredSpecialization === 'magic'
+                          ? 'Ma Thuật'
+                          : 'Quái Vật';
+                    const prerequisiteName = lockedBySpec
+                      ? chosenSpec === null
+                        ? `Mở 19/19 Tech & Chọn hướng ${specLabel}`
+                        : `Chỉ mở nếu chọn hướng ${specLabel} (Đã chọn ${chosenSpec})`
+                      : reqNode
+                        ? reqNode.name
+                        : node.requires;
                     const pIndex = priorityTechs.indexOf(node.id);
                     const isPriority = pIndex !== -1;
 

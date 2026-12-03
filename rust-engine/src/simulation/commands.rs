@@ -1,7 +1,7 @@
 use crate::bridge::*;
 use crate::components::*;
 use crate::config::GameConfig;
-use crate::resources::{PlayerEconomy, TechTreeState};
+use crate::resources::{PlayerEconomy, SpecializationPath, TechTreeState};
 use crate::simulation::economy::send_sync_event;
 use crate::GameEngine;
 
@@ -98,8 +98,59 @@ pub fn process_commands(engine: &mut GameEngine) {
                 set_player_formation_and_reform(engine, form);
                 send_sync_event(engine);
             }
+            ReactToEngineCommand::ChooseSpecialization { path } => {
+                if let Some(spec) = parse_specialization(&path) {
+                    if process_choose_specialization(&mut engine.player_tech, spec) {
+                        engine.tech_dirty = true;
+                        engine.command_card_dirty = true;
+                        engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+                            sound: "ascension".to_string(),
+                        });
+                        send_sync_event(engine);
+                    }
+                }
+            }
         }
     }
+}
+
+pub fn parse_specialization(path: &str) -> Option<SpecializationPath> {
+    match path.trim().to_lowercase().as_str() {
+        "science" => Some(SpecializationPath::Science),
+        "magic" => Some(SpecializationPath::Magic),
+        "monster" => Some(SpecializationPath::Monster),
+        _ => None,
+    }
+}
+
+pub fn is_full_tech_tree_unlocked(tech: &TechTreeState) -> bool {
+    tech.focused_laser
+        && tech.energy_shielding
+        && tech.dark_matter_rockets
+        && tech.titan_alloy_plating
+        && tech.celestial_flying_swords
+        && tech.golden_bell_shield
+        && tech.corrosive_curse
+        && tech.void_cataclysm
+        && tech.primeval_scales
+        && tech.behemoth_mutation
+        && tech.acid_banelings
+        && tech.hive_proliferation
+        && tech.optical_drills
+        && tech.overcharged_reactors
+        && tech.fortified_blueprints
+        && tech.magnetic_rounds
+        && tech.exo_boosters
+        && tech.superheated_blades
+        && tech.overload_strike
+}
+
+pub fn process_choose_specialization(tech: &mut TechTreeState, path: SpecializationPath) -> bool {
+    if tech.chosen_specialization.is_some() || !is_full_tech_tree_unlocked(tech) {
+        return false;
+    }
+    tech.chosen_specialization = Some(path);
+    true
 }
 
 pub fn set_player_formation_and_reform(engine: &mut GameEngine, form: FormationType) {
@@ -160,6 +211,26 @@ pub fn set_player_formation_and_reform(engine: &mut GameEngine, form: FormationT
     }
 }
 
+pub fn get_extended_tech_specialization(tech_id: &str) -> Option<SpecializationPath> {
+    match tech_id {
+        "warship_rapid_deploy" | "warship_heavy_ordnance" | "warship_reinforced_hull" => {
+            Some(SpecializationPath::Science)
+        }
+        "forbidden_awakening"
+        | "forbidden_vitality"
+        | "forbidden_quick_chant"
+        | "swordmaster_enlightenment"
+        | "swordmaster_immortal_body" => Some(SpecializationPath::Magic),
+        "apex_mutation_boost"
+        | "super_titan_colossus"
+        | "super_titan_earthshaker"
+        | "queen_rapid_spawning"
+        | "queen_carapace"
+        | "titan_swift_stride" => Some(SpecializationPath::Monster),
+        _ => None,
+    }
+}
+
 pub fn is_tech_unlocked(tech_state: &TechTreeState, tech_id: &str) -> bool {
     match tech_id {
         "focused_laser" => tech_state.focused_laser,
@@ -181,6 +252,21 @@ pub fn is_tech_unlocked(tech_state: &TechTreeState, tech_id: &str) -> bool {
         "exo_boosters" => tech_state.exo_boosters,
         "superheated_blades" => tech_state.superheated_blades,
         "overload_strike" => tech_state.overload_strike,
+        // Công nghệ mở rộng theo chuyên hóa
+        "warship_rapid_deploy" => tech_state.warship_rapid_deploy,
+        "warship_heavy_ordnance" => tech_state.warship_heavy_ordnance,
+        "warship_reinforced_hull" => tech_state.warship_reinforced_hull,
+        "forbidden_awakening" => tech_state.forbidden_awakening,
+        "forbidden_vitality" => tech_state.forbidden_vitality,
+        "forbidden_quick_chant" => tech_state.forbidden_quick_chant,
+        "swordmaster_enlightenment" => tech_state.swordmaster_enlightenment,
+        "swordmaster_immortal_body" => tech_state.swordmaster_immortal_body,
+        "apex_mutation_boost" => tech_state.apex_mutation_boost,
+        "super_titan_colossus" => tech_state.super_titan_colossus,
+        "super_titan_earthshaker" => tech_state.super_titan_earthshaker,
+        "queen_rapid_spawning" => tech_state.queen_rapid_spawning,
+        "queen_carapace" => tech_state.queen_carapace,
+        "titan_swift_stride" => tech_state.titan_swift_stride,
         _ => false,
     }
 }
@@ -206,6 +292,13 @@ pub fn process_start_research(
     // Nếu đã mở khóa rồi thì bỏ qua
     if is_tech_unlocked(player_tech, tech_id) {
         return false;
+    }
+
+    // Nếu là công nghệ mở rộng, yêu cầu phải chọn đúng hướng chuyên hóa tương ứng
+    if let Some(req_spec) = get_extended_tech_specialization(tech_id) {
+        if player_tech.chosen_specialization != Some(req_spec) {
+            return false;
+        }
     }
 
     // Nếu công nghệ này đang được nghiên cứu thì bỏ qua
@@ -348,6 +441,84 @@ pub fn process_update_tech_research(
                 "exo_boosters" => player_tech.exo_boosters = true,
                 "superheated_blades" => player_tech.superheated_blades = true,
                 "overload_strike" => player_tech.overload_strike = true,
+
+                // Công nghệ mở rộng Khoa học
+                "warship_rapid_deploy" => player_tech.warship_rapid_deploy = true,
+                "warship_heavy_ordnance" => player_tech.warship_heavy_ordnance = true,
+                "warship_reinforced_hull" => {
+                    player_tech.warship_reinforced_hull = true;
+                    for b in buildings
+                        .iter_mut()
+                        .filter(|b| b.team == team && b.building_type == BuildingType::Warship)
+                    {
+                        b.max_hp *= 1.40;
+                        b.hp *= 1.40;
+                    }
+                }
+
+                // Công nghệ mở rộng Ma thuật
+                "forbidden_awakening" => player_tech.forbidden_awakening = true,
+                "forbidden_vitality" => {
+                    player_tech.forbidden_vitality = true;
+                    for u in units
+                        .iter_mut()
+                        .filter(|u| u.team == team && u.unit_type == UnitType::ForbiddenWarlock)
+                    {
+                        u.max_hp *= 1.45;
+                        u.hp *= 1.45;
+                    }
+                }
+                "forbidden_quick_chant" => player_tech.forbidden_quick_chant = true,
+                "swordmaster_enlightenment" => player_tech.swordmaster_enlightenment = true,
+                "swordmaster_immortal_body" => {
+                    player_tech.swordmaster_immortal_body = true;
+                    for u in units.iter_mut().filter(|u| {
+                        u.team == team
+                            && u.unit_type == UnitType::TaoistSwordmaster
+                            && u.cultivation_realm > 0
+                    }) {
+                        let realm_mult = 1.25_f32.powi(u.cultivation_realm as i32);
+                        u.max_hp *= realm_mult;
+                        u.hp *= realm_mult;
+                    }
+                }
+
+                // Công nghệ mở rộng Quái vật
+                "apex_mutation_boost" => player_tech.apex_mutation_boost = true,
+                "super_titan_colossus" => {
+                    player_tech.super_titan_colossus = true;
+                    for u in units
+                        .iter_mut()
+                        .filter(|u| u.team == team && u.unit_type == UnitType::SuperTitan)
+                    {
+                        u.max_hp *= 1.40;
+                        u.hp *= 1.40;
+                    }
+                }
+                "super_titan_earthshaker" => player_tech.super_titan_earthshaker = true,
+                "queen_rapid_spawning" => player_tech.queen_rapid_spawning = true,
+                "queen_carapace" => {
+                    player_tech.queen_carapace = true;
+                    for u in units
+                        .iter_mut()
+                        .filter(|u| u.team == team && u.unit_type == UnitType::BroodQueen)
+                    {
+                        u.max_hp *= 1.45;
+                        u.hp *= 1.45;
+                    }
+                }
+                "titan_swift_stride" => {
+                    player_tech.titan_swift_stride = true;
+                    for u in units.iter_mut().filter(|u| {
+                        u.team == team
+                            && matches!(
+                                u.unit_type,
+                                UnitType::BehemothTitan | UnitType::SuperTitan
+                            )
+                    }) {
+                        u.speed *= 1.35;
+                    }
+                }
                 _ => {}
             }
         }

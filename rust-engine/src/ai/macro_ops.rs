@@ -2,7 +2,68 @@ use super::state::find_primary_hostile_team;
 use crate::components::*;
 use crate::GameEngine;
 
+pub fn ensure_team_specialization(engine: &mut GameEngine, team: Team) {
+    let tech = engine.team_tech(team);
+    if !crate::simulation::is_full_tech_tree_unlocked(tech) || tech.chosen_specialization.is_some()
+    {
+        return;
+    }
+
+    let action = engine.team_ai(team).current_action;
+    let chosen = match action {
+        crate::rl::BotStrategicAction::TechScienceBranch
+        | crate::rl::BotStrategicAction::SiegeArtilleryPush => {
+            crate::resources::SpecializationPath::Science
+        }
+        crate::rl::BotStrategicAction::TechMagicBranch => {
+            crate::resources::SpecializationPath::Magic
+        }
+        crate::rl::BotStrategicAction::TechMonsterBranch
+        | crate::rl::BotStrategicAction::MilitarySwarmRush => {
+            crate::resources::SpecializationPath::Monster
+        }
+        _ => {
+            let mut sci_score = 0usize;
+            let mut mag_score = 0usize;
+            let mut mon_score = 0usize;
+            for u in &engine.units {
+                if u.team != team {
+                    continue;
+                }
+                match u.unit_type {
+                    UnitType::LaserMarksman | UnitType::DarkRocketeer | UnitType::Vanguard => {
+                        sci_score += 1;
+                    }
+                    UnitType::VoidWarlock | UnitType::TaoistSwordmaster => {
+                        mag_score += 1;
+                    }
+                    UnitType::BehemothTitan | UnitType::AcidBaneling => {
+                        mon_score += 1;
+                    }
+                    _ => {}
+                }
+            }
+            if sci_score > mag_score && sci_score > mon_score {
+                crate::resources::SpecializationPath::Science
+            } else if mag_score > sci_score && mag_score > mon_score {
+                crate::resources::SpecializationPath::Magic
+            } else if mon_score > sci_score && mon_score > mag_score {
+                crate::resources::SpecializationPath::Monster
+            } else {
+                match (team.index() + ((engine.game_time / 45.0) as usize)) % 3 {
+                    0 => crate::resources::SpecializationPath::Science,
+                    1 => crate::resources::SpecializationPath::Magic,
+                    _ => crate::resources::SpecializationPath::Monster,
+                }
+            }
+        }
+    };
+    crate::simulation::process_choose_specialization(engine.team_tech_mut(team), chosen);
+}
+
 pub fn execute_team_continuous_recruitment(engine: &mut GameEngine, team: Team) {
+    ensure_team_specialization(engine, team);
+
     let (supply, max_supply) = {
         let eco = engine.team_eco(team);
         (eco.supply, eco.max_supply)
@@ -72,6 +133,7 @@ pub fn execute_team_continuous_recruitment(engine: &mut GameEngine, team: Team) 
     let swords = count_unit(UnitType::TaoistSwordmaster);
     let shields = count_unit(UnitType::Vanguard);
     let banelings = count_unit(UnitType::AcidBaneling);
+    let queens = count_unit(UnitType::BroodQueen);
 
     let eco = engine.team_eco(team);
     let baneling_quota = if eco.minerals >= 450.0 && eco.energy >= 200.0 {
@@ -82,6 +144,7 @@ pub fn execute_team_continuous_recruitment(engine: &mut GameEngine, team: Team) 
 
     // Sắp xếp thứ tự ưu tiên: Binh chủng chủ lực đứng trước, AcidBaneling đứng cuối với quota thấp
     let mut candidate_order = vec![
+        (UnitType::BroodQueen, queens, 2, 1),
         (UnitType::BehemothTitan, titans, 4, 1),
         (UnitType::DarkRocketeer, rockets, 6, 2),
         (UnitType::LaserMarksman, lasers, 5, 3),
@@ -305,6 +368,56 @@ pub fn execute_team_infrastructure(engine: &mut GameEngine, team: Team) {
                         engine,
                         team,
                         BuildingType::Barracks,
+                        bx,
+                        by,
+                    );
+                }
+            }
+        }
+    }
+
+    // Nếu Bot đã chọn nhánh Khoa học, xây dựng Chiến Hạm & Xe Pháo Laser khi đủ tài nguyên
+    if engine.team_tech(team).chosen_specialization
+        == Some(crate::resources::SpecializationPath::Science)
+    {
+        let warships = engine
+            .buildings
+            .iter()
+            .filter(|b| b.team == team && b.building_type == BuildingType::Warship)
+            .count();
+        let laser_tanks = engine
+            .buildings
+            .iter()
+            .filter(|b| b.team == team && b.building_type == BuildingType::LaserArtillery)
+            .count();
+        if warships < 2 && (warships == 0 || minerals >= 950.0) {
+            let (wm, we) = engine.config.get_building_cost(BuildingType::Warship);
+            if minerals >= wm && energy >= we {
+                if let Some((bx, by)) =
+                    crate::autoplay::find_team_build_spot(engine, team, BuildingType::Warship)
+                {
+                    crate::autoplay::try_team_auto_build(
+                        engine,
+                        team,
+                        BuildingType::Warship,
+                        bx,
+                        by,
+                    );
+                }
+            }
+        }
+        if laser_tanks < 3 && (laser_tanks < 2 || minerals >= 800.0) {
+            let (lm, le) = engine.config.get_building_cost(BuildingType::LaserArtillery);
+            if minerals >= lm && energy >= le {
+                if let Some((bx, by)) = crate::autoplay::find_team_build_spot(
+                    engine,
+                    team,
+                    BuildingType::LaserArtillery,
+                ) {
+                    crate::autoplay::try_team_auto_build(
+                        engine,
+                        team,
+                        BuildingType::LaserArtillery,
                         bx,
                         by,
                     );
@@ -553,6 +666,46 @@ pub fn try_team_research(engine: &mut GameEngine, team: Team, tech_chain: &[&str
             };
             if crate::simulation::process_start_research(tech, eco, cfg, &target) {
                 return;
+            }
+        }
+    }
+
+    // Sau khi hoàn thành cây cơ bản, tự động chọn chuyên hóa và nghiên cứu công nghệ mở rộng
+    ensure_team_specialization(engine, team);
+    if let Some(spec) = engine.team_tech(team).chosen_specialization {
+        for &ext_t in crate::autoplay::extended_techs_for_spec(spec) {
+            let needs_research = {
+                let team_tech = engine.team_tech(team);
+                !crate::simulation::is_tech_unlocked(team_tech, ext_t)
+                    && !team_tech
+                        .active_researches
+                        .iter()
+                        .any(|r| r.tech_id == ext_t)
+            };
+            if needs_research {
+                let (tech, eco, cfg) = match team {
+                    Team::Player => (
+                        &mut engine.player_tech,
+                        &mut engine.player_eco,
+                        &engine.config,
+                    ),
+                    Team::Enemy => (
+                        &mut engine.enemy_tech,
+                        &mut engine.enemy_eco,
+                        &engine.config,
+                    ),
+                    _ => {
+                        let idx = team.index() - 2;
+                        (
+                            &mut engine.extra_techs[idx],
+                            &mut engine.extra_ecos[idx],
+                            &engine.config,
+                        )
+                    }
+                };
+                if crate::simulation::process_start_research(tech, eco, cfg, ext_t) {
+                    return;
+                }
             }
         }
     }
@@ -859,6 +1012,26 @@ pub fn command_team_military(engine: &mut GameEngine, team: Team, cmd: MilitaryC
                     u.order = UnitOrder::MoveTo { x: tx, y: ty };
                 }
             }
+        }
+    }
+
+    // Điều phối các công trình di động của team AI cùng tiến quân hoặc tập hợp
+    let movable_target = match cmd {
+        MilitaryCommand::DefendBase => base_pos,
+        MilitaryCommand::Regroup => default_rally,
+        MilitaryCommand::SupportAlly(t) | MilitaryCommand::AttackSpecific(t) => t,
+        _ => default_opp_base,
+    };
+    for b in engine.buildings.iter_mut() {
+        if b.team == team
+            && b.speed > 0.0
+            && b.build_progress >= 1.0
+            && !matches!(b.order, UnitOrder::AttackTarget { .. })
+        {
+            b.order = UnitOrder::AttackMove {
+                x: movable_target.0,
+                y: movable_target.1,
+            };
         }
     }
 }

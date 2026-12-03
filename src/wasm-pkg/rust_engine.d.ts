@@ -8,6 +8,8 @@ export enum BuildingType {
     Barracks = 3,
     TurretTower = 4,
     EnergyConverter = 5,
+    Warship = 6,
+    LaserArtillery = 7,
 }
 
 export enum DamageType {
@@ -48,6 +50,9 @@ export enum UnitType {
     VoidWarlock = 7,
     BehemothTitan = 8,
     AcidBaneling = 9,
+    ForbiddenWarlock = 10,
+    SuperTitan = 11,
+    BroodQueen = 12,
 }
 
 /**

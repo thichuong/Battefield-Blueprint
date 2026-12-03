@@ -52,10 +52,14 @@ pub fn step(engine: &mut GameEngine, dt: f32) {
     let dt = if engine.is_headless { dt } else { dt.min(0.05) };
     engine.game_time += dt;
 
-    // Lưu vị trí trước đó của đơn vị lính phục vụ nội suy khung hình (Frame Interpolation)
+    // Lưu vị trí trước đó của đơn vị lính & công trình di động phục vụ nội suy khung hình (Frame Interpolation)
     for u in &mut engine.units {
         u.prev_x = u.x;
         u.prev_y = u.y;
+    }
+    for b in &mut engine.buildings {
+        b.prev_x = b.x;
+        b.prev_y = b.y;
     }
 
     // 2. Di chuyển Camera bằng phím WASD / Mũi tên và Edge Scrolling (giữ tốc độ camera theo thời gian thực)
@@ -91,7 +95,7 @@ pub fn step(engine: &mut GameEngine, dt: f32) {
             update_fog(engine);
         }
 
-        // Cập nhật hệ thống hạt (Particles)
+        // Cập nhật hệ thống hạt (Particles) & Sóng xung kích (Shockwaves)
         for p in &mut engine.particles {
             p.x += p.vx * dt;
             p.y += p.vy * dt;
@@ -100,6 +104,11 @@ pub fn step(engine: &mut GameEngine, dt: f32) {
             p.lifetime -= dt;
         }
         engine.particles.retain(|p| p.lifetime > 0.0);
+
+        for sw in &mut engine.shockwaves {
+            sw.lifetime -= dt;
+        }
+        engine.shockwaves.retain(|sw| sw.lifetime > 0.0);
 
         // Giảm thời gian chớp sáng trúng đòn (Hit Flash)
         for u in &mut engine.units {

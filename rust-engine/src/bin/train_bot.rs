@@ -1,7 +1,4 @@
 use rust_engine::ai::{compute_ai_step_reward, extract_state_vector_for_team, RewardSnapshot};
-use rust_engine::autoplay::{
-    adapt_training_autoplay_mid_match, create_training_autoplay_config, AutoTrainingArchetype,
-};
 use rust_engine::components::{BuildingType, PlayerSlotConfig, Team, UnitType, MAX_PLAYERS};
 use rust_engine::cuda_accel::{CudaDeviceManager, PersistentGpuTrainer, TransitionSample};
 use rust_engine::rl::{
@@ -225,22 +222,6 @@ impl Scenario {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum OpponentStyle {
-    VsAuto(AutoTrainingArchetype),
-    BotSelfPlay,
-}
-
-const ALL_AUTO_ARCHETYPES: [AutoTrainingArchetype; 7] = [
-    AutoTrainingArchetype::ScienceArtillery,
-    AutoTrainingArchetype::MagicCelestialVoid,
-    AutoTrainingArchetype::MonsterSwarmBehemoth,
-    AutoTrainingArchetype::BioBlitzRush,
-    AutoTrainingArchetype::MacroFortress,
-    AutoTrainingArchetype::CombinedTitanArtilleryMage,
-    AutoTrainingArchetype::OmniTechGrandmaster,
-];
-
 struct TrainConfig {
     episodes_per_mode: usize,
     time_scale_dt: f32,
@@ -440,7 +421,7 @@ fn main() {
             "🌱 Huấn luyện lại từ đầu (Scratch Mode - Trọng số ngẫu nhiên He/Xavier)"
         }
     );
-    println!("   Curriculum Sched:   1 vòng Auto (7 archetypes) -> 100% Bot Self-Play");
+    println!("   Curriculum Sched:   100% Bot vs Bot Self-Play (Champion Pool)");
     println!(
         "   State Dimension:    {} inputs (Deep Economy & Resource Flow)",
         STATE_DIM
@@ -545,6 +526,7 @@ fn main() {
         unified_brain.total_parameters(),
         unified_brain.is_valid()
     );
+    let baseline_brain = unified_brain.clone();
 
     // Huấn luyện xoay vòng qua các kịch bản để tích lũy kinh nghiệm vào 1 model duy nhất
     for (idx, &scenario) in target_scenarios.iter().enumerate() {
@@ -566,7 +548,7 @@ fn main() {
     println!("\n============================================================");
     println!("⚔️  TIẾN HÀNH ĐẤU THỬ NGHIỆM ĐÁNH GIÁ (EVALUATION BENCHMARK)");
     println!("   - Trạng thái AI: Greedy Exploitation (Epsilon = 0.00)");
-    println!("   - Đối thủ: Hệ thống Autoplay đa phong cách & Đại sư đa công nghệ");
+    println!("   - Đối thủ: Bot RL Self-Play & Baseline Model (Pure Bot vs Bot)");
     println!("============================================================");
 
     let eval_matches = 5; // Số ván test mỗi chế độ
@@ -580,8 +562,13 @@ fn main() {
     let mut total_eval_matches = 0;
 
     for &scenario in &target_scenarios {
-        let (wins, losses, draws, avg_time) =
-            evaluate_model_on_scenario(scenario, &unified_brain, eval_matches, time_scale_dt);
+        let (wins, losses, draws, avg_time) = evaluate_model_on_scenario(
+            scenario,
+            &unified_brain,
+            &baseline_brain,
+            eval_matches,
+            time_scale_dt,
+        );
         let win_rate = (wins as f32 / eval_matches as f32) * 100.0;
         total_eval_wins += wins;
         total_eval_matches += eval_matches;
@@ -641,7 +628,6 @@ fn simulate_single_episode(
     scenario: Scenario,
     brain: &RlBrain,
     opp_champ: Option<&RlBrain>,
-    opponent_style: OpponentStyle,
     time_scale_dt: f32,
     max_game_time: f32,
     epsilon: f32,
@@ -659,50 +645,29 @@ fn simulate_single_episode(
     active_brain.epsilon = epsilon;
     engine.team_ai_mut(learner_team).rl_brain = active_brain;
 
-    // Cấu hình AI hoặc Autoplay cho tất cả các slot
+    // Cấu hình 100% Bot Self-Play cho tất cả các slot (tắt hoàn toàn Autoplay)
     for slot_idx in 0..MAX_PLAYERS {
         let team = Team::from_index(slot_idx);
         if !engine.is_slot_active(team) {
             continue;
         }
+        engine.team_autoplay_mut(team).config.enabled = false;
         if team == learner_team {
-            engine.team_autoplay_mut(team).config.enabled = false;
             continue;
         }
 
         if engine.are_hostile(learner_team, team) {
-            match opponent_style {
-                OpponentStyle::VsAuto(arch) => {
-                    let cfg = create_training_autoplay_config(team, arch);
-                    engine.team_autoplay_mut(team).config = cfg;
-                }
-                OpponentStyle::BotSelfPlay => {
-                    engine.team_autoplay_mut(team).config.enabled = false;
-                    if let Some(champ) = opp_champ {
-                        engine.team_ai_mut(team).rl_brain = champ.clone();
-                        engine.team_ai_mut(team).rl_brain.epsilon = 0.05;
-                    }
-                }
+            if let Some(champ) = opp_champ {
+                engine.team_ai_mut(team).rl_brain = champ.clone();
+                engine.team_ai_mut(team).rl_brain.epsilon = 0.05;
             }
         } else {
-            match opponent_style {
-                OpponentStyle::VsAuto(_) => {
-                    let cfg =
-                        create_training_autoplay_config(team, AutoTrainingArchetype::MacroFortress);
-                    engine.team_autoplay_mut(team).config = cfg;
-                }
-                OpponentStyle::BotSelfPlay => {
-                    // Chuyển hẳn sang bot AI tự đối kháng cho cả đồng đội
-                    engine.team_autoplay_mut(team).config.enabled = false;
-                    engine.team_ai_mut(team).rl_brain = brain.clone();
-                    engine.team_ai_mut(team).rl_brain.epsilon = epsilon;
-                }
-            }
+            engine.team_ai_mut(team).rl_brain = brain.clone();
+            engine.team_ai_mut(team).rl_brain.epsilon = epsilon;
         }
     }
 
     let mut ep_reward = 0.0_f32;
-    let mut mid_adapt_timer = 0.0_f32;
     let mut decision_sample_timer = 0.0_f32;
     let mut transitions = Vec::with_capacity(512);
     let mut action_counts = [0usize; ACTION_DIM];
@@ -714,30 +679,14 @@ fn simulate_single_episode(
 
     // Ghi nhận state ban đầu cho các bot AI khác trong self-play
     let mut other_prev_states: [Option<Vec<f32>>; MAX_PLAYERS] = Default::default();
-    if matches!(opponent_style, OpponentStyle::BotSelfPlay) {
-        for (slot_idx, state_slot) in other_prev_states.iter_mut().enumerate() {
-            let t = Team::from_index(slot_idx);
-            if engine.is_slot_active(t)
-                && t != learner_team
-                && !engine.team_autoplay(t).config.enabled
-            {
-                *state_slot = Some(extract_state_vector_for_team(&engine, t));
-            }
+    for (slot_idx, state_slot) in other_prev_states.iter_mut().enumerate() {
+        let t = Team::from_index(slot_idx);
+        if engine.is_slot_active(t) && t != learner_team {
+            *state_slot = Some(extract_state_vector_for_team(&engine, t));
         }
     }
 
     while !engine.game_over && engine.game_time < max_game_time {
-        mid_adapt_timer += time_scale_dt;
-        if mid_adapt_timer >= 2.0 {
-            mid_adapt_timer = 0.0;
-            for slot_idx in 0..MAX_PLAYERS {
-                let t = Team::from_index(slot_idx);
-                if engine.is_slot_active(t) && engine.team_autoplay(t).config.enabled {
-                    adapt_training_autoplay_mid_match(&mut engine, t);
-                }
-            }
-        }
-
         rust_engine::simulation::step(&mut engine, time_scale_dt);
 
         let action = engine.team_ai(learner_team).current_action;
@@ -775,30 +724,28 @@ fn simulate_single_episode(
                 done: is_done,
             });
 
-            // Multi-Agent Sharing: Các slot AI khác trong BotSelfPlay cùng học từ kinh nghiệm
-            if matches!(opponent_style, OpponentStyle::BotSelfPlay) {
-                for (slot_idx, other_prev_opt) in other_prev_states.iter_mut().enumerate() {
-                    let other_team = Team::from_index(slot_idx);
-                    if let Some(other_prev) = other_prev_opt.take() {
-                        let other_next = extract_state_vector_for_team(&engine, other_team);
-                        let other_act = engine.team_ai(other_team).current_action;
-                        let other_form = engine.team_ai(other_team).current_formation;
-                        let is_hostile = engine.are_hostile(learner_team, other_team);
-                        let other_reward = if is_hostile {
-                            -step_reward * 0.8
-                        } else {
-                            step_reward * 0.9
-                        };
-                        transitions.push(TransitionSample {
-                            state: other_prev,
-                            action: other_act.to_index(),
-                            formation: other_form.to_index(),
-                            reward: other_reward,
-                            next_state: other_next.clone(),
-                            done: is_done,
-                        });
-                        *other_prev_opt = Some(other_next);
-                    }
+            // Multi-Agent Sharing: Tất cả các slot AI khác trong BotSelfPlay cùng học từ kinh nghiệm
+            for (slot_idx, other_prev_opt) in other_prev_states.iter_mut().enumerate() {
+                let other_team = Team::from_index(slot_idx);
+                if let Some(other_prev) = other_prev_opt.take() {
+                    let other_next = extract_state_vector_for_team(&engine, other_team);
+                    let other_act = engine.team_ai(other_team).current_action;
+                    let other_form = engine.team_ai(other_team).current_formation;
+                    let is_hostile = engine.are_hostile(learner_team, other_team);
+                    let other_reward = if is_hostile {
+                        -step_reward * 0.8
+                    } else {
+                        step_reward * 0.9
+                    };
+                    transitions.push(TransitionSample {
+                        state: other_prev,
+                        action: other_act.to_index(),
+                        formation: other_form.to_index(),
+                        reward: other_reward,
+                        next_state: other_next.clone(),
+                        done: is_done,
+                    });
+                    *other_prev_opt = Some(other_next);
                 }
             }
 
@@ -862,12 +809,6 @@ fn train_scenario_with_brain(
             let mut handles = Vec::with_capacity(wave_size);
             for ep_idx in 0..wave_size {
                 let current_ep = completed_episodes + ep_idx + 1;
-                // Đúng 1 vòng Auto cho đủ 7 thể loại có sẵn, sau đó chuyển hẳn 100% sang Bot tự đối kháng
-                let opponent_style = if current_ep <= ALL_AUTO_ARCHETYPES.len() {
-                    OpponentStyle::VsAuto(ALL_AUTO_ARCHETYPES[current_ep - 1])
-                } else {
-                    OpponentStyle::BotSelfPlay
-                };
 
                 let worker_brain = brain.clone();
                 let opp_champ = if champion_pool.is_empty() {
@@ -882,7 +823,6 @@ fn train_scenario_with_brain(
                         scenario,
                         &worker_brain,
                         opp_champ.as_ref(),
-                        opponent_style,
                         time_scale_dt,
                         max_game_time,
                         eps,
@@ -944,11 +884,7 @@ fn train_scenario_with_brain(
             || completed_episodes % (num_threads * 2).max(10) == 0
             || completed_episodes == total_episodes
         {
-            let phase_tag = if completed_episodes <= ALL_AUTO_ARCHETYPES.len() {
-                "Auto"
-            } else {
-                "SelfPlay"
-            };
+            let phase_tag = "SelfPlay";
             println!(
                 "[{:<18}] Ep {:3}/{} | {:<8} | Win: {:5.1}% (W:{} L:{} D:{}) | Champs: {} | Rew: {:+6.1} | Eps: {:.3} | Speed: {:.1} ep/s ({} th)",
                 mode.name(),
@@ -974,17 +910,20 @@ fn train_scenario_with_brain(
 fn evaluate_model_on_scenario(
     scenario: Scenario,
     brain: &RlBrain,
+    baseline_brain: &RlBrain,
     matches: usize,
     dt: f32,
 ) -> (usize, usize, usize, f32) {
     let learner_team = Team::Enemy;
 
-    // Chạy song song các ván đánh giá trên đa luồng CPU
+    // Chạy song song các ván đánh giá trên đa luồng CPU (100% Bot vs Bot)
     let results: Vec<(bool, bool, bool, f32)> = std::thread::scope(|s| {
         let mut handles = Vec::with_capacity(matches);
         for match_idx in 1..=matches {
             let mut test_brain = brain.clone();
             test_brain.epsilon = 0.0;
+            let mut opp_brain = baseline_brain.clone();
+            opp_brain.epsilon = 0.05 * ((match_idx % 3) as f32 + 1.0);
 
             handles.push(s.spawn(move || {
                 let mut engine = GameEngine::new_headless();
@@ -994,31 +933,22 @@ fn evaluate_model_on_scenario(
                 engine.is_headless = true;
                 engine.is_paused = false;
 
-                engine.team_ai_mut(learner_team).rl_brain = test_brain;
+                engine.team_ai_mut(learner_team).rl_brain = test_brain.clone();
                 engine.team_ai_mut(learner_team).training_enabled = false;
                 engine.team_autoplay_mut(learner_team).config.enabled = false;
-
-                let arch = match match_idx % 4 {
-                    0 => AutoTrainingArchetype::OmniTechGrandmaster,
-                    1 => AutoTrainingArchetype::CombinedTitanArtilleryMage,
-                    2 => AutoTrainingArchetype::ScienceArtillery,
-                    _ => AutoTrainingArchetype::MonsterSwarmBehemoth,
-                };
 
                 for slot_idx in 0..MAX_PLAYERS {
                     let team = Team::from_index(slot_idx);
                     if !engine.is_slot_active(team) || team == learner_team {
                         continue;
                     }
+                    engine.team_autoplay_mut(team).config.enabled = false;
                     if engine.are_hostile(learner_team, team) {
-                        let cfg = create_training_autoplay_config(team, arch);
-                        engine.team_autoplay_mut(team).config = cfg;
+                        engine.team_ai_mut(team).rl_brain = opp_brain.clone();
+                        engine.team_ai_mut(team).training_enabled = false;
                     } else {
-                        let cfg = create_training_autoplay_config(
-                            team,
-                            AutoTrainingArchetype::MacroFortress,
-                        );
-                        engine.team_autoplay_mut(team).config = cfg;
+                        engine.team_ai_mut(team).rl_brain = test_brain.clone();
+                        engine.team_ai_mut(team).training_enabled = false;
                     }
                 }
 

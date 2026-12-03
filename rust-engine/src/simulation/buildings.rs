@@ -1,6 +1,7 @@
 use crate::components::*;
 use crate::config::BuildingStatsConfig;
-use crate::resources::TechTreeState;
+use crate::map::{MAP_HEIGHT, MAP_WIDTH};
+use crate::resources::{SpecializationPath, TechTreeState};
 use crate::GameEngine;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,6 +12,7 @@ pub enum BuildPlacementError {
     OverlapsMineral,
     OutsideAlliedTerritory,
     InsideHostileTerritory,
+    MissingSpecialization,
 }
 
 impl BuildPlacementError {
@@ -22,7 +24,88 @@ impl BuildPlacementError {
             BuildPlacementError::OverlapsMineral => "Quá gần mỏ khoáng sản!",
             BuildPlacementError::OutsideAlliedTerritory => "Chỉ xây được trong lãnh thổ phe ta!",
             BuildPlacementError::InsideHostileTerritory => "Không thể xây trong lãnh thổ địch!",
+            BuildPlacementError::MissingSpecialization => "Cần chọn hướng nâng cấp Khoa Học!",
         }
+    }
+}
+
+pub fn apply_tech_bonuses_to_unit(unit: &mut Unit, team_tech: &TechTreeState) {
+    let u_type = unit.unit_type;
+    if u_type == UnitType::ShockTrooper && team_tech.energy_shielding {
+        unit.hp += 30.0;
+        unit.max_hp += 30.0;
+    }
+    if u_type == UnitType::ForbiddenWarlock && team_tech.forbidden_vitality {
+        unit.max_hp *= 1.45;
+        unit.hp *= 1.45;
+    }
+    if u_type == UnitType::SuperTitan && team_tech.super_titan_colossus {
+        unit.max_hp *= 1.40;
+        unit.hp *= 1.40;
+    }
+    if u_type == UnitType::BroodQueen && team_tech.queen_carapace {
+        unit.max_hp *= 1.45;
+        unit.hp *= 1.45;
+    }
+    if matches!(u_type, UnitType::BehemothTitan | UnitType::SuperTitan)
+        && team_tech.titan_swift_stride
+    {
+        unit.speed *= 1.35;
+    }
+    if team_tech.exo_boosters || team_tech.hive_proliferation {
+        unit.speed *= 1.25;
+    }
+    if team_tech.titan_alloy_plating {
+        unit.resistances.physical = (unit.resistances.physical + 0.25).min(0.80);
+    }
+    if team_tech.golden_bell_shield {
+        unit.resistances.energy = (unit.resistances.energy + 0.25).min(0.80);
+        unit.resistances.arcane = (unit.resistances.arcane + 0.30).min(0.80);
+    }
+    if team_tech.primeval_scales
+        && matches!(
+            u_type,
+            UnitType::ShockTrooper
+                | UnitType::Vanguard
+                | UnitType::BehemothTitan
+                | UnitType::SuperTitan
+                | UnitType::AcidBaneling
+                | UnitType::BroodQueen
+        )
+    {
+        unit.resistances.physical = (unit.resistances.physical + 0.25).min(0.80);
+        unit.resistances.explosive = (unit.resistances.explosive + 0.25).min(0.80);
+    }
+}
+
+pub fn apply_tech_bonuses_to_building(
+    building: &mut Building,
+    tech: &TechTreeState,
+    config: &crate::config::GameConfig,
+) {
+    if tech.titan_alloy_plating {
+        building.resistances.physical = (building.resistances.physical + 0.20).min(0.80);
+    }
+
+    let mut hp_mult = 1.0;
+    if tech.fortified_blueprints {
+        hp_mult += 0.3;
+    }
+    if tech.titan_alloy_plating {
+        hp_mult += 0.25;
+    }
+    building.max_hp *= hp_mult;
+
+    if building.building_type == BuildingType::Warship && tech.warship_reinforced_hull {
+        building.max_hp *= 1.40;
+    }
+
+    let is_armed = config
+        .get_building(building.building_type)
+        .map(|c| c.turret_damage > 0.0)
+        .unwrap_or(false);
+    if is_armed && tech.dark_matter_rockets {
+        building.damage_type = DamageType::Explosive;
     }
 }
 
@@ -64,6 +147,12 @@ pub fn validate_building_placement(
     wx: f32,
     wy: f32,
 ) -> Result<(), BuildPlacementError> {
+    if (b_type == BuildingType::Warship || b_type == BuildingType::LaserArtillery)
+        && engine.team_tech(team).chosen_specialization != Some(SpecializationPath::Science)
+    {
+        return Err(BuildPlacementError::MissingSpecialization);
+    }
+
     let (bw, bh) = engine.config.get_building_dimensions(b_type);
     let half_w = bw * 0.5;
     let half_h = bh * 0.5;
@@ -177,11 +266,49 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
         );
     }
 
+    let mut any_building_moved = false;
+    let mut warship_spawned_for_player = false;
+    let mut super_titan_texts = std::mem::take(&mut engine.scratchpad.new_floating_texts);
+    super_titan_texts.clear();
+
+    let mut cc_targets = std::mem::take(&mut engine.scratchpad.cc_targets);
+    cc_targets.clear();
+    cc_targets.extend(
+        engine
+            .buildings
+            .iter()
+            .filter(|b| b.building_type == BuildingType::CommandCenter)
+            .map(|b| (b.team, b.x, b.y)),
+    );
+
+    let super_titan_chance = engine.config.specialization.super_titan_spawn_chance;
     let num_buildings = engine.buildings.len();
     for b_idx in 0..num_buildings {
-        let (b_team, b_type, b_x, b_y) = {
+        let (
+            b_team,
+            b_type,
+            b_x,
+            b_y,
+            b_speed,
+            b_order_orig,
+            b_laser_target_orig,
+            b_laser_stacks_orig,
+            b_cooldown_orig,
+            b_last_atk_orig,
+        ) = {
             let b = &engine.buildings[b_idx];
-            (b.team, b.building_type, b.x, b.y)
+            (
+                b.team,
+                b.building_type,
+                b.x,
+                b.y,
+                b.speed,
+                b.order,
+                b.laser_target_id,
+                b.laser_stacks,
+                b.current_cooldown,
+                b.last_attack_pos,
+            )
         };
         let b_team_tech = &team_techs[b_team.index() % 8];
         let my_faction = factions[b_team.index() % 8];
@@ -189,47 +316,142 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
         let b_cfg = engine.config.get_building(b_type);
         let range = b_cfg.map(|c| c.turret_range).unwrap_or(0.0);
         let base_damage = b_cfg.map(|c| c.turret_damage).unwrap_or(0.0);
+        let b_width = b_cfg.map(|c| c.width).unwrap_or(60.0);
+        let b_height = b_cfg.map(|c| c.height).unwrap_or(60.0);
 
-        let target_pos = if range > 0.0
+        let get_hostile_target_info =
+            |target_id: u32, is_building: bool| -> Option<(f32, f32, f32)> {
+                if is_building {
+                    if let Some(&tb_idx) = engine.spatial_grid.building_id_to_index.get(&target_id)
+                    {
+                        if tb_idx < engine.buildings.len() {
+                            let tb = &engine.buildings[tb_idx];
+                            if tb.id == target_id
+                                && factions[tb.team.index() % 8] != my_faction
+                                && tb.hp > 0.0
+                            {
+                                return Some((tb.x, tb.y, tb.width.max(tb.height) * 0.5));
+                            }
+                        }
+                    }
+                } else if let Some(&t_idx) = engine.spatial_grid.unit_id_to_index.get(&target_id) {
+                    if t_idx < engine.units.len() {
+                        let tu = &engine.units[t_idx];
+                        if tu.id == target_id
+                            && factions[tu.team.index() % 8] != my_faction
+                            && tu.hp > 0.0
+                        {
+                            return Some((tu.x, tu.y, 10.0));
+                        }
+                    }
+                }
+                None
+            };
+
+        let mut next_order = b_order_orig;
+        let mut next_laser_target = b_laser_target_orig;
+        let mut next_laser_stacks = b_laser_stacks_orig;
+        let mut next_cooldown = b_cooldown_orig;
+        let mut next_last_atk = b_last_atk_orig;
+
+        // Xử lý khóa mục tiêu LaserArtillery (giống hệt LaserMarksman)
+        if b_type == BuildingType::LaserArtillery {
+            let mut lock_valid = false;
+            if let Some((lid, lis_b)) = next_laser_target {
+                if let Some((tx, ty, tr)) = get_hostile_target_info(lid, lis_b) {
+                    let dist = ((tx - b_x).powi(2) + (ty - b_y).powi(2)).sqrt();
+                    if (dist - tr).max(0.0) <= range {
+                        lock_valid = true;
+                    }
+                }
+            }
+            if lock_valid {
+                let (lid, lis_b) = next_laser_target.unwrap();
+                match next_order {
+                    UnitOrder::MoveTo { .. } => {
+                        next_last_atk = None;
+                    }
+                    UnitOrder::AttackTarget {
+                        target_id,
+                        is_building,
+                    } if (target_id, is_building) != (lid, lis_b) => {
+                        next_laser_target = Some((target_id, is_building));
+                        next_laser_stacks = 0;
+                        next_last_atk = None;
+                        next_cooldown = next_cooldown.max(1.0);
+                        next_order = UnitOrder::AttackTarget {
+                            target_id,
+                            is_building,
+                        };
+                    }
+                    _ => {
+                        next_order = UnitOrder::AttackTarget {
+                            target_id: lid,
+                            is_building: lis_b,
+                        };
+                    }
+                }
+            } else if next_laser_target.is_some() {
+                next_laser_target = None;
+                next_laser_stacks = 0;
+                next_last_atk = None;
+                next_cooldown = next_cooldown.max(1.0);
+            }
+        }
+
+        // Chuẩn bị dữ liệu mục tiêu cho công trình di động hoặc tháp pháo tĩnh
+        let movable_target_info = if b_speed > 0.0 {
+            match next_order {
+                UnitOrder::AttackTarget {
+                    target_id,
+                    is_building,
+                } => get_hostile_target_info(target_id, is_building).map(|t| (target_id, is_building, t)),
+                UnitOrder::Idle => {
+                    let scan_r = (range * 1.6).max(320.0);
+                    engine
+                        .spatial_grid
+                        .find_nearest_hostile(glam::Vec2::new(b_x, b_y), scan_r, my_faction)
+                        .and_then(|(tid, is_b, _)| {
+                            get_hostile_target_info(tid, is_b).map(|t| {
+                                next_order = UnitOrder::AttackTarget {
+                                    target_id: tid,
+                                    is_building: is_b,
+                                };
+                                (tid, is_b, t)
+                            })
+                        })
+                }
+                UnitOrder::AttackMove { .. } => {
+                    let scan_r = (range * 1.8).max(360.0);
+                    engine
+                        .spatial_grid
+                        .find_nearest_hostile(glam::Vec2::new(b_x, b_y), scan_r, my_faction)
+                        .and_then(|(tid, is_b, _)| {
+                            get_hostile_target_info(tid, is_b).map(|t| {
+                                next_order = UnitOrder::AttackTarget {
+                                    target_id: tid,
+                                    is_building: is_b,
+                                };
+                                (tid, is_b, t)
+                            })
+                        })
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+
+        let stationary_target_pos = if b_speed <= 0.0
+            && range > 0.0
             && base_damage > 0.0
-            && engine.buildings[b_idx].current_cooldown <= 0.0
+            && b_cooldown_orig <= 0.0
         {
             if let Some((target_id, is_target_building, _dist)) = engine
                 .spatial_grid
                 .find_nearest_hostile(glam::Vec2::new(b_x, b_y), range, my_faction)
             {
-                if is_target_building {
-                    if let Some(&tb_idx) = engine.spatial_grid.building_id_to_index.get(&target_id)
-                    {
-                        if tb_idx < engine.buildings.len() {
-                            let tb = &engine.buildings[tb_idx];
-                            if tb.id == target_id {
-                                Some((tb.x, tb.y))
-                            } else {
-                                None
-                            }
-                        } else {
-                            None
-                        }
-                    } else {
-                        None
-                    }
-                } else {
-                    if let Some(&t_idx) = engine.spatial_grid.unit_id_to_index.get(&target_id) {
-                        if t_idx < engine.units.len() {
-                            let tu = &engine.units[t_idx];
-                            if tu.id == target_id {
-                                Some((tu.x, tu.y))
-                            } else {
-                                None
-                            }
-                        } else {
-                            None
-                        }
-                    } else {
-                        None
-                    }
-                }
+                get_hostile_target_info(target_id, is_target_building).map(|(tx, ty, _)| (tx, ty))
             } else {
                 None
             }
@@ -238,6 +460,12 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
         };
 
         let b = &mut engine.buildings[b_idx];
+        b.order = next_order;
+        b.laser_target_id = next_laser_target;
+        b.laser_stacks = next_laser_stacks;
+        b.current_cooldown = next_cooldown;
+        b.last_attack_pos = next_last_atk;
+
         if b.under_attack_timer > 0.0 {
             b.under_attack_timer = (b.under_attack_timer - dt).max(0.0);
         }
@@ -256,7 +484,59 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
             b.build_progress = next_progress;
             b.hp = (b.hp + added_hp).min(b.max_hp * b.build_progress);
         } else {
-            // Huấn luyện lính
+            // Hồi khiên định kỳ (ví dụ LaserArtillery: mỗi 5s nạp 300 khiên)
+            let shield_interval = b_cfg.map(|c| c.shield_recharge_interval).unwrap_or(0.0);
+            if b.max_shield > 0.0 && shield_interval > 0.0 {
+                b.shield_timer += dt;
+                if b.shield_timer >= shield_interval {
+                    b.shield_timer -= shield_interval;
+                    b.shield = b.max_shield;
+                }
+            }
+
+            // Chiến hạm tự sản xuất binh lính Khoa học định kỳ, miễn phí tài nguyên & bỏ qua Supply
+            let base_auto_interval = b_cfg.map(|c| c.auto_spawn_interval).unwrap_or(0.0);
+            let auto_interval = if base_auto_interval > 0.0 && b_team_tech.warship_rapid_deploy {
+                (base_auto_interval * 0.65).max(3.0)
+            } else {
+                base_auto_interval
+            };
+            if auto_interval > 0.0 {
+                let spawn_list = b_cfg
+                    .map(|c| &c.auto_spawn_units)
+                    .filter(|list| !list.is_empty())
+                    .unwrap_or(&engine.config.specialization.warship_spawn_units);
+                if !spawn_list.is_empty() {
+                    b.spawn_timer += dt;
+                    if b.spawn_timer >= auto_interval {
+                        b.spawn_timer -= auto_interval;
+                        let mut offset_idx = 0i32;
+                        for entry in spawn_list {
+                            if let Some(ut) = parse_unit_type_from_str(&entry.unit_type) {
+                                for _ in 0..entry.count {
+                                    let ang = (offset_idx as f32) * 1.05;
+                                    let sx = (b.x + ang.cos() * 48.0).clamp(60.0, MAP_WIDTH - 60.0);
+                                    let sy = (b.y + 42.0 + ang.sin() * 20.0).clamp(60.0, MAP_HEIGHT - 60.0);
+                                    new_spawned_units.push((
+                                        b.team,
+                                        ut,
+                                        sx,
+                                        sy,
+                                        b.rally_x,
+                                        b.rally_y,
+                                    ));
+                                    offset_idx += 1;
+                                }
+                            }
+                        }
+                        if b.team == Team::Player {
+                            warship_spawned_for_player = true;
+                        }
+                    }
+                }
+            }
+
+            // Huấn luyện lính (CommandCenter / Barracks)
             if !b.training_queue.is_empty() {
                 b.training_timer += dt;
                 let mut required_time = engine.config.get_unit_training_time(b.training_queue[0]);
@@ -264,8 +544,31 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                     required_time *= 0.65;
                 }
                 if b.training_timer >= required_time {
-                    let u_type = b.training_queue.remove(0);
+                    let mut u_type = b.training_queue.remove(0);
                     b.training_timer = 0.0;
+                    // Hướng Quái Vật: khi sản xuất BehemothTitan, ngẫu nhiên biến dị thành Siêu Titan
+                    let effective_super_titan_chance = if b_team_tech.apex_mutation_boost {
+                        (super_titan_chance + 0.25).min(0.95)
+                    } else {
+                        super_titan_chance
+                    };
+                    if u_type == UnitType::BehemothTitan
+                        && b_team_tech.chosen_specialization == Some(SpecializationPath::Monster)
+                        && fastrand::f32() < effective_super_titan_chance
+                    {
+                        u_type = UnitType::SuperTitan;
+                        if !engine.is_headless {
+                            super_titan_texts.push(FloatingText {
+                                id: 0,
+                                text: "⚡ SIÊU TITAN!".to_string(),
+                                x: b.x + 10.0,
+                                y: b.y - 20.0,
+                                color: "#f97316".to_string(),
+                                lifetime: 1.6,
+                                max_lifetime: 1.6,
+                            });
+                        }
+                    }
                     new_spawned_units.push((
                         b.team,
                         u_type,
@@ -277,15 +580,184 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                 }
             }
 
-            // Công trình phòng thủ / tấn công tự động: Sử dụng SpatialGrid để tìm mục tiêu O(1)
-            let b_cfg = engine.config.get_building(b_type);
-            let range = b_cfg.map(|c| c.turret_range).unwrap_or(0.0);
-            let base_damage = b_cfg.map(|c| c.turret_damage).unwrap_or(0.0);
+            if b.current_cooldown > 0.0 {
+                b.current_cooldown -= dt;
+            }
 
-            if range > 0.0 && base_damage > 0.0 {
-                if b.current_cooldown > 0.0 {
-                    b.current_cooldown -= dt;
-                } else if let Some((ex, ey)) = target_pos {
+            // Công trình di chuyển được (Warship, LaserArtillery)
+            if b_speed > 0.0 {
+                let half_w = b_width * 0.5;
+                let half_h = b_height * 0.5;
+                let mut cur_speed = b_speed;
+                if b_team_tech.exo_boosters {
+                    cur_speed *= 1.15;
+                }
+
+                if !matches!(b.order, UnitOrder::AttackTarget { .. }) {
+                    b.last_attack_pos = None;
+                }
+
+                match b.order {
+                    UnitOrder::MoveTo { x, y } => {
+                        let dx = x - b.x;
+                        let dy = y - b.y;
+                        let dist = (dx * dx + dy * dy).sqrt();
+                        if dist > 6.0 {
+                            let step = (cur_speed * dt).min(dist);
+                            b.x = (b.x + (dx / dist) * step).clamp(half_w, MAP_WIDTH - half_w);
+                            b.y = (b.y + (dy / dist) * step).clamp(half_h, MAP_HEIGHT - half_h);
+                            b.facing_right = dx >= 0.0;
+                            any_building_moved = true;
+                        } else {
+                            b.order = UnitOrder::Idle;
+                        }
+                    }
+                    UnitOrder::AttackMove { x, y } => {
+                        let dx = x - b.x;
+                        let dy = y - b.y;
+                        let dist = (dx * dx + dy * dy).sqrt();
+                        if dist > 6.0 {
+                            let step = (cur_speed * dt).min(dist);
+                            b.x = (b.x + (dx / dist) * step).clamp(half_w, MAP_WIDTH - half_w);
+                            b.y = (b.y + (dy / dist) * step).clamp(half_h, MAP_HEIGHT - half_h);
+                            b.facing_right = dx >= 0.0;
+                            any_building_moved = true;
+                        } else {
+                            b.order = UnitOrder::Idle;
+                        }
+                    }
+                    UnitOrder::AttackTarget { .. } => {
+                        if let Some((tid, tis_b, (tx, ty, target_radius))) = movable_target_info {
+                            let dx = tx - b.x;
+                            let dy = ty - b.y;
+                            let dist = (dx * dx + dy * dy).sqrt();
+                            b.facing_right = dx >= 0.0;
+                            let effective_dist = (dist - target_radius).max(0.0);
+
+                            if effective_dist > range {
+                                let step = (cur_speed * dt).min(effective_dist - range + 5.0);
+                                if dist > 0.0 {
+                                    b.x = (b.x + (dx / dist) * step).clamp(half_w, MAP_WIDTH - half_w);
+                                    b.y = (b.y + (dy / dist) * step).clamp(half_h, MAP_HEIGHT - half_h);
+                                    any_building_moved = true;
+                                }
+                                if b_type == BuildingType::LaserArtillery {
+                                    b.last_attack_pos = None;
+                                }
+                            } else {
+                                let hit_dist = dist.min(range + target_radius);
+                                let hit_x = if dist > 0.0 { b.x + (dx / dist) * hit_dist } else { tx };
+                                let hit_y = if dist > 0.0 { b.y + (dy / dist) * hit_dist } else { ty };
+
+                                if b_type == BuildingType::LaserArtillery {
+                                    if b.last_attack_pos.is_some() {
+                                        b.last_attack_pos = Some((hit_x, hit_y));
+                                    }
+                                } else {
+                                    b.last_attack_pos = Some((hit_x, hit_y));
+                                }
+
+                                if b.current_cooldown <= 0.0 && range > 0.0 && base_damage > 0.0 {
+                                    let base_cd = b_cfg.map(|c| c.turret_cooldown).unwrap_or(1.0).max(0.1);
+                                    let base_dmg_type = b_cfg.map(|c| c.turret_damage_type).unwrap_or(b.damage_type);
+                                    let base_speed = b_cfg.map(|c| c.turret_projectile_speed).unwrap_or(900.0).max(100.0);
+                                    let has_overload = b_team_tech.overload_strike;
+                                    b.current_cooldown = if has_overload { base_cd * 0.6 } else { base_cd };
+
+                                    if b_type == BuildingType::LaserArtillery {
+                                        // Xe pháo laser: tia laser tích stack giống LaserMarksman
+                                        let current_target = (tid, tis_b);
+                                        let is_same_target = b.laser_target_id == Some(current_target);
+                                        if is_same_target && b.last_attack_pos.is_some() {
+                                            b.laser_stacks += 1;
+                                        } else {
+                                            b.laser_target_id = Some(current_target);
+                                            b.laser_stacks = 0;
+                                        }
+                                        let dmg = 1.0 + (b.laser_stacks as f32) * 2.0;
+                                        b.last_attack_pos = Some((hit_x, hit_y));
+                                        new_turret_projectiles.push(Projectile {
+                                            id: 0,
+                                            team: b.team,
+                                            x: hit_x,
+                                            y: hit_y,
+                                            prev_x: hit_x,
+                                            prev_y: hit_y,
+                                            target_x: hit_x,
+                                            target_y: hit_y,
+                                            speed: 2400.0,
+                                            damage: dmg,
+                                            damage_type: DamageType::Energy,
+                                            aoe_radius: 0.0,
+                                            is_laser: false,
+                                            lifetime: 0.0,
+                                            is_melee: true,
+                                            building_damage_mult: 1.0,
+                                            visual: ProjectileVisual::Laser,
+                                            angle: 0.0,
+                                            shooter_id: None,
+                                        });
+                                    } else {
+                                        // Chiến hạm: bắn tên lửa rocket AoE
+                                        let spawn_x = b.x;
+                                        let spawn_y = b.y - 10.0;
+                                        let angle = (hit_y - spawn_y).atan2(hit_x - spawn_x);
+                                        let mut aoe_r = b_cfg.map(|c| c.turret_aoe_radius).unwrap_or(50.0).max(40.0);
+                                        let mut dmg = if b_team_tech.dark_matter_rockets {
+                                            base_damage * 1.25
+                                        } else {
+                                            base_damage
+                                        };
+                                        if b_team_tech.warship_heavy_ordnance {
+                                            dmg *= 1.40;
+                                            aoe_r += 15.0;
+                                        }
+                                        new_turret_projectiles.push(Projectile {
+                                            id: 0,
+                                            team: b.team,
+                                            x: spawn_x,
+                                            y: spawn_y,
+                                            prev_x: spawn_x,
+                                            prev_y: spawn_y,
+                                            target_x: hit_x,
+                                            target_y: hit_y,
+                                            speed: base_speed,
+                                            damage: dmg,
+                                            damage_type: base_dmg_type,
+                                            aoe_radius: aoe_r,
+                                            is_laser: false,
+                                            lifetime: 1.5,
+                                            is_melee: false,
+                                            building_damage_mult: 1.0,
+                                            visual: ProjectileVisual::Rocket,
+                                            angle,
+                                            shooter_id: None,
+                                        });
+                                    }
+                                }
+                            }
+                        } else {
+                            // Mục tiêu đã bị hạ gục -> tiếp tục AttackMove tới căn cứ địch gần nhất
+                            let nearest_enemy_cc = cc_targets
+                                .iter()
+                                .filter(|(t, _, _)| factions[t.index() % 8] != my_faction)
+                                .min_by(|a, b_c| {
+                                    let da = (a.1 - b.x).powi(2) + (a.2 - b.y).powi(2);
+                                    let db = (b_c.1 - b.x).powi(2) + (b_c.2 - b.y).powi(2);
+                                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                                });
+                            if let Some((_, ex, ey)) = nearest_enemy_cc {
+                                b.order = UnitOrder::AttackMove { x: *ex, y: *ey };
+                            } else {
+                                b.order = UnitOrder::Idle;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            } else if range > 0.0 && base_damage > 0.0 && b.current_cooldown <= 0.0 {
+                // Công trình phòng thủ cố định (CommandCenter, TurretTower)
+                if let Some((ex, ey)) = stationary_target_pos {
                     let base_cd = b_cfg.map(|c| c.turret_cooldown).unwrap_or(1.0).max(0.1);
                     let base_dmg_type =
                         b_cfg.map(|c| c.turret_damage_type).unwrap_or(b.damage_type);
@@ -347,11 +819,32 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                         building_damage_mult: 1.0,
                         visual,
                         angle,
+                        shooter_id: None,
                     });
                 }
             }
         }
     }
+
+    if any_building_moved {
+        engine.spatial_grid.invalidate();
+    }
+
+    if warship_spawned_for_player && !engine.is_headless {
+        engine
+            .outgoing_events
+            .push(crate::bridge::EngineToReactEvent::PlaySound {
+                sound: "warship_spawn".to_string(),
+            });
+    }
+
+    for mut ft in super_titan_texts.drain(..) {
+        ft.id = engine.alloc_id();
+        engine.floating_texts.push(ft);
+    }
+    engine.scratchpad.new_floating_texts = super_titan_texts;
+    cc_targets.clear();
+    engine.scratchpad.cc_targets = cc_targets;
 
     for (team, u_type, sx, sy, rx, ry) in new_spawned_units.drain(..) {
         let u_id = engine.alloc_id();
@@ -386,30 +879,8 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
         }
 
         // Áp dụng nâng cấp công nghệ (Tech upgrades cho team)
-        let team_tech = engine.team_tech(team);
-        if u_type == UnitType::ShockTrooper && team_tech.energy_shielding {
-            unit.hp += 30.0;
-            unit.max_hp += 30.0;
-        }
-        if team_tech.exo_boosters || team_tech.hive_proliferation {
-            unit.speed *= 1.25;
-        }
-        if team_tech.titan_alloy_plating {
-            unit.resistances.physical = (unit.resistances.physical + 0.25).min(0.80);
-        }
-        if team_tech.golden_bell_shield {
-            unit.resistances.energy = (unit.resistances.energy + 0.25).min(0.80);
-            unit.resistances.arcane = (unit.resistances.arcane + 0.30).min(0.80);
-        }
-        if team_tech.primeval_scales
-            && (u_type == UnitType::ShockTrooper
-                || u_type == UnitType::Vanguard
-                || u_type == UnitType::BehemothTitan
-                || u_type == UnitType::AcidBaneling)
-        {
-            unit.resistances.physical = (unit.resistances.physical + 0.25).min(0.80);
-            unit.resistances.explosive = (unit.resistances.explosive + 0.25).min(0.80);
-        }
+        let team_tech = engine.team_tech(team).clone();
+        apply_tech_bonuses_to_unit(&mut unit, &team_tech);
 
         engine.units.push(unit);
     }
@@ -478,14 +949,38 @@ pub fn cleanup_dead_buildings(engine: &mut GameEngine) {
 
     // Xóa nhà sập
     engine.buildings.retain(|b| b.hp > 0.0);
+    if !engine.selected_movable_building_ids.is_empty() {
+        engine
+            .selected_movable_building_ids
+            .retain(|id| engine.buildings.iter().any(|b| b.id == *id));
+    }
     if let Some(bid) = engine.selected_building_id {
         if !engine.buildings.iter().any(|b| b.id == bid) {
-            engine.selected_building_id = None;
+            engine.selected_building_id = engine.selected_movable_building_ids.first().copied();
             engine.selection_dirty = true;
             engine.command_card_dirty = true;
         }
     }
     engine.spatial_grid.invalidate();
+}
+
+fn parse_unit_type_from_str(s: &str) -> Option<UnitType> {
+    match s {
+        "Engineer" => Some(UnitType::Engineer),
+        "ShockTrooper" => Some(UnitType::ShockTrooper),
+        "Rifleman" => Some(UnitType::Rifleman),
+        "Vanguard" => Some(UnitType::Vanguard),
+        "LaserMarksman" => Some(UnitType::LaserMarksman),
+        "DarkRocketeer" => Some(UnitType::DarkRocketeer),
+        "TaoistSwordmaster" => Some(UnitType::TaoistSwordmaster),
+        "VoidWarlock" => Some(UnitType::VoidWarlock),
+        "BehemothTitan" => Some(UnitType::BehemothTitan),
+        "AcidBaneling" => Some(UnitType::AcidBaneling),
+        "ForbiddenWarlock" => Some(UnitType::ForbiddenWarlock),
+        "SuperTitan" => Some(UnitType::SuperTitan),
+        "BroodQueen" => Some(UnitType::BroodQueen),
+        _ => None,
+    }
 }
 
 pub fn process_building_combat(
@@ -616,6 +1111,7 @@ pub fn process_building_combat_with_factions(
             building_damage_mult: 1.0,
             visual,
             angle,
+            shooter_id: None,
         })
     } else {
         None

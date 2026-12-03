@@ -183,10 +183,11 @@ pub fn update_fog(engine: &mut GameEngine) {
                 .get_building(b.building_type)
                 .map(|c| c.turret_range)
                 .unwrap_or(0.0);
-            let r = if range > 0.0 {
-                (range + 50.0).max(320.0)
-            } else {
-                240.0
+            let r = match b.building_type {
+                BuildingType::Warship => 340.0,
+                BuildingType::LaserArtillery => 310.0,
+                _ if range > 0.0 => (range + 50.0).max(320.0),
+                _ => 240.0,
             };
             engine.fog.reveal_circle(b.x, b.y, r);
         }
@@ -197,7 +198,9 @@ pub fn update_fog(engine: &mut GameEngine) {
         if engine.get_faction(u.team) == player_faction {
             let r = match u.unit_type {
                 UnitType::LaserMarksman => 260.0,
-                UnitType::Rifleman => 200.0,
+                UnitType::ForbiddenWarlock => 250.0,
+                UnitType::SuperTitan => 220.0,
+                UnitType::Rifleman | UnitType::BroodQueen => 200.0,
                 _ => 170.0,
             };
             engine.fog.reveal_circle(u.x, u.y, r);

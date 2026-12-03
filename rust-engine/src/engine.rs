@@ -26,6 +26,10 @@ pub struct SimScratchpad {
     pub dead_units: Vec<(f32, f32, Team, UnitType)>,
     pub dead_buildings: Vec<(f32, f32)>,
     pub damaged_building_pos: Vec<(f32, f32)>,
+    pub new_shockwaves: Vec<ShockwaveEffect>,
+    pub unit_kill_events: Vec<(u32, Team)>,
+    pub building_move_spawns: Vec<(Team, UnitType, f32, f32, f32, f32)>,
+    pub pending_aoe_bursts: Vec<(Team, f32, f32, f32, f32, f32, DamageType, Option<u32>)>,
 }
 
 impl Default for SimScratchpad {
@@ -51,6 +55,10 @@ impl SimScratchpad {
             dead_units: Vec::with_capacity(64),
             dead_buildings: Vec::with_capacity(16),
             damaged_building_pos: Vec::with_capacity(32),
+            new_shockwaves: Vec::with_capacity(32),
+            unit_kill_events: Vec::with_capacity(32),
+            building_move_spawns: Vec::with_capacity(32),
+            pending_aoe_bursts: Vec::with_capacity(32),
         }
     }
 }
@@ -73,6 +81,7 @@ pub struct GameEngine {
     pub magic_circles: Vec<MagicCircle>,
     pub floating_texts: Vec<FloatingText>,
     pub particles: Vec<Particle>,
+    pub shockwaves: Vec<ShockwaveEffect>,
     pub spatial_grid: SpatialGrid,
     pub scratchpad: SimScratchpad,
 
@@ -95,6 +104,7 @@ pub struct GameEngine {
     // Đang chọn & Thao tác
     pub selected_unit_ids: Vec<u32>,
     pub selected_building_id: Option<u32>,
+    pub selected_movable_building_ids: Vec<u32>,
     pub selection_box: Option<(f32, f32, f32, f32)>, // x1, y1, x2, y2 (screen)
     pub build_mode: Option<BuildingType>,
     pub is_attack_move_mode: bool,
@@ -258,6 +268,7 @@ impl GameEngine {
             magic_circles: Vec::new(),
             floating_texts: Vec::new(),
             particles: Vec::new(),
+            shockwaves: Vec::new(),
             spatial_grid: SpatialGrid::new(),
             scratchpad: SimScratchpad::new(),
 
@@ -277,6 +288,7 @@ impl GameEngine {
 
             selected_unit_ids: Vec::new(),
             selected_building_id: None,
+            selected_movable_building_ids: Vec::new(),
             selection_box: None,
             build_mode: None,
             is_attack_move_mode: false,
@@ -386,6 +398,7 @@ impl GameEngine {
             magic_circles: Vec::new(),
             floating_texts: Vec::new(),
             particles: Vec::new(),
+            shockwaves: Vec::new(),
             spatial_grid: SpatialGrid::new(),
             scratchpad: SimScratchpad::new(),
 
@@ -405,6 +418,7 @@ impl GameEngine {
 
             selected_unit_ids: Vec::new(),
             selected_building_id: None,
+            selected_movable_building_ids: Vec::new(),
             selection_box: None,
             build_mode: None,
             is_attack_move_mode: false,
@@ -695,7 +709,9 @@ impl GameEngine {
 
     #[inline]
     pub fn has_selection_info_content(&self) -> bool {
-        !self.selected_unit_ids.is_empty() || self.selected_building_id.is_some()
+        !self.selected_unit_ids.is_empty()
+            || self.selected_building_id.is_some()
+            || !self.selected_movable_building_ids.is_empty()
     }
 
     #[inline]
@@ -736,6 +752,7 @@ impl GameEngine {
         self.magic_circles.clear();
         self.floating_texts.clear();
         self.particles.clear();
+        self.shockwaves.clear();
         self.spatial_grid.clear();
 
         // 3. Reset toàn bộ sương mù chiến trận (Fog of War)
@@ -776,6 +793,7 @@ impl GameEngine {
         // 6. Xóa toàn bộ trạng thái chọn đơn vị, thao tác chuột & phím
         self.selected_unit_ids.clear();
         self.selected_building_id = None;
+        self.selected_movable_building_ids.clear();
         self.selection_box = None;
         self.build_mode = None;
         self.is_attack_move_mode = false;

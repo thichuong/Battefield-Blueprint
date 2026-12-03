@@ -85,6 +85,21 @@ pub fn handle_mouse_down(engine: &mut GameEngine, button: i32, cx: f32, cy: f32)
                         };
                     }
                 }
+            } else if !engine.selected_movable_building_ids.is_empty() {
+                let count = engine.selected_movable_building_ids.len();
+                for (i, &bid) in engine.selected_movable_building_ids.iter().enumerate() {
+                    if let Some(b) = engine
+                        .buildings
+                        .iter_mut()
+                        .find(|b| b.id == bid && b.team == Team::Player && b.speed > 0.0)
+                    {
+                        let off = ((i as f32) - (count as f32 - 1.0) * 0.5) * 65.0;
+                        b.order = UnitOrder::AttackMove {
+                            x: (wx + off).clamp(60.0, MAP_WIDTH - 60.0),
+                            y: wy.clamp(60.0, MAP_HEIGHT - 60.0),
+                        };
+                    }
+                }
             }
             engine.outgoing_events.push(EngineToReactEvent::PlaySound {
                 sound: "attack_order".to_string(),
@@ -173,7 +188,26 @@ pub fn handle_mouse_up(engine: &mut GameEngine, button: i32, cx: f32, cy: f32) {
                 })
                 .map(|u| u.id)
                 .collect();
-            engine.selected_building_id = None;
+            if engine.selected_unit_ids.is_empty() {
+                engine.selected_movable_building_ids = engine
+                    .buildings
+                    .iter()
+                    .filter(|b| {
+                        b.team == Team::Player
+                            && b.speed > 0.0
+                            && b.build_progress >= 1.0
+                            && b.x >= w_min_x
+                            && b.x <= w_max_x
+                            && b.y >= w_min_y
+                            && b.y <= w_max_y
+                    })
+                    .map(|b| b.id)
+                    .collect();
+                engine.selected_building_id = engine.selected_movable_building_ids.first().copied();
+            } else {
+                engine.selected_movable_building_ids.clear();
+                engine.selected_building_id = None;
+            }
         } else {
             // Single click selection
             let (wx, wy) = engine.screen_to_world(cx, cy);
@@ -224,7 +258,7 @@ pub fn handle_mouse_move(engine: &mut GameEngine, cx: f32, cy: f32) {
         let col_step = COMMAND_CARD_BTN_WIDTH + COMMAND_CARD_GAP;
         let row_step = COMMAND_CARD_BTN_HEIGHT + COMMAND_CARD_GAP;
         let col = ((rel_x - COMMAND_CARD_PADDING).max(0.0) / col_step).min(2.0) as usize;
-        let row = ((rel_y - COMMAND_CARD_PADDING).max(0.0) / row_step).min(2.0) as usize;
+        let row = ((rel_y - COMMAND_CARD_PADDING).max(0.0) / row_step).min(3.0) as usize;
         engine.hovered_command_button = Some(row * 3 + col);
     } else {
         engine.hovered_command_button = None;
@@ -235,7 +269,9 @@ pub fn handle_hotkeys(engine: &mut GameEngine, key: &str) {
     match key {
         "KeyA" => {
             // Bật chế độ Attack-Move
-            if !engine.selected_unit_ids.is_empty() {
+            if !engine.selected_unit_ids.is_empty()
+                || !engine.selected_movable_building_ids.is_empty()
+            {
                 engine.is_attack_move_mode = true;
                 engine.outgoing_events.push(EngineToReactEvent::PlaySound {
                     sound: "click".to_string(),
@@ -377,6 +413,7 @@ pub fn select_at_point(engine: &mut GameEngine, wx: f32, wy: f32) {
     if let Some(u) = clicked_unit {
         engine.selected_unit_ids = vec![u.id];
         engine.selected_building_id = None;
+        engine.selected_movable_building_ids.clear();
         return;
     }
 
@@ -388,16 +425,76 @@ pub fn select_at_point(engine: &mut GameEngine, wx: f32, wy: f32) {
     if let Some(b) = clicked_building {
         engine.selected_building_id = Some(b.id);
         engine.selected_unit_ids.clear();
+        if b.team == Team::Player && b.speed > 0.0 && b.build_progress >= 1.0 {
+            engine.selected_movable_building_ids = vec![b.id];
+        } else {
+            engine.selected_movable_building_ids.clear();
+        }
         return;
     }
 
     // Bấm ra bãi đất trống
     engine.selected_unit_ids.clear();
     engine.selected_building_id = None;
+    engine.selected_movable_building_ids.clear();
 }
 
 pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
     if engine.selected_unit_ids.is_empty() {
+        if !engine.selected_movable_building_ids.is_empty() {
+            // Kiểm tra bấm chuột phải vào kẻ địch để tấn công
+            let enemy_unit_id = engine
+                .units
+                .iter()
+                .find(|u| {
+                    engine.are_hostile(Team::Player, u.team)
+                        && ((u.x - wx).powi(2) + (u.y - wy).powi(2)).sqrt() <= 26.0
+                })
+                .map(|u| (u.id, false));
+            let enemy_b_id = if enemy_unit_id.is_none() {
+                engine
+                    .buildings
+                    .iter()
+                    .find(|b| {
+                        engine.are_hostile(Team::Player, b.team)
+                            && (wx - b.x).abs() <= b.width * 0.5 + 12.0
+                            && (wy - b.y).abs() <= b.height * 0.5 + 12.0
+                    })
+                    .map(|b| (b.id, true))
+            } else {
+                None
+            };
+
+            let target = enemy_unit_id.or(enemy_b_id);
+            let count = engine.selected_movable_building_ids.len();
+            for (i, &bid) in engine.selected_movable_building_ids.iter().enumerate() {
+                if let Some(b) = engine.buildings.iter_mut().find(|b| {
+                    b.id == bid && b.team == Team::Player && b.speed > 0.0 && b.build_progress >= 1.0
+                }) {
+                    if let Some((tid, is_b)) = target {
+                        b.order = UnitOrder::AttackTarget {
+                            target_id: tid,
+                            is_building: is_b,
+                        };
+                    } else {
+                        let off = ((i as f32) - (count as f32 - 1.0) * 0.5) * 65.0;
+                        let tx = (wx + off).clamp(60.0, MAP_WIDTH - 60.0);
+                        let ty = wy.clamp(60.0, MAP_HEIGHT - 60.0);
+                        b.order = UnitOrder::MoveTo { x: tx, y: ty };
+                        b.rally_x = tx;
+                        b.rally_y = ty;
+                    }
+                }
+            }
+            engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+                sound: if target.is_some() {
+                    "attack_order".to_string()
+                } else {
+                    "order".to_string()
+                },
+            });
+            return;
+        }
         if let Some(bid) = engine.selected_building_id {
             if let Some(b) = engine
                 .buildings
@@ -618,27 +715,11 @@ pub fn try_place_building(engine: &mut GameEngine, b_type: BuildingType, wx: f32
         building.rally_x = wx + 40.0;
         building.rally_y = wy + 40.0;
 
-        if engine.player_tech.titan_alloy_plating {
-            building.resistances.physical = (building.resistances.physical + 0.20).min(0.80);
-        }
-
-        let mut hp_mult = 1.0;
-        if engine.player_tech.fortified_blueprints {
-            hp_mult += 0.3;
-        }
-        if engine.player_tech.titan_alloy_plating {
-            hp_mult += 0.25;
-        }
-        building.max_hp *= hp_mult;
-
-        let is_armed = engine
-            .config
-            .get_building(b_type)
-            .map(|c| c.turret_damage > 0.0)
-            .unwrap_or(false);
-        if is_armed && engine.player_tech.dark_matter_rockets {
-            building.damage_type = DamageType::Explosive;
-        }
+        crate::simulation::apply_tech_bonuses_to_building(
+            &mut building,
+            &engine.player_tech,
+            &engine.config,
+        );
 
         engine.buildings.push(building);
 

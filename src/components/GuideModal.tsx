@@ -255,6 +255,66 @@ export const GuideModal: React.FC<GuideModalProps> = ({
       reqTech: 'Bọ Độc Cảm Tử (Acid Banelings)',
       special: 'Tự nổ AoE 70px gây 90 sát thương Nổ, ĐẶC BIỆT GẤP ĐÔI SÁT THƯƠNG (180 DMG) lên Công Trình!',
     },
+    {
+      id: 'ForbiddenWarlock',
+      category: 'magic',
+      categoryName: 'Ma Thuật // Tối Thượng',
+      fallbackName: 'ARCHMAGE // FORBIDDEN WARLOCK',
+      fallbackDesc: 'Tiến hóa ngẫu nhiên khi VoidWarlock hạ gục mục tiêu bằng ma pháp (sau khi chọn hướng Ma Thuật).',
+      hp: 240,
+      speed: 105,
+      range: 210,
+      dmg: 0,
+      cd: 3.0,
+      dmgType: 'Arcane',
+      aoe: 125,
+      minerals: 320,
+      energy: 220,
+      time: 24,
+      res: { physical: 0.2, energy: 0.35, explosive: 0.25, arcane: 0.65 },
+      reqTech: 'Hướng Chuyên Hóa: Ma Thuật (Full 19/19 Tech)',
+      special: 'Tầm dùng chiêu xa (210px). Niệm 2s gọi Cấm Chú nổ tức thì 50% MaxHP + đốt 10% MaxHP/s trong 5s trên phạm vi 125px.',
+    },
+    {
+      id: 'SuperTitan',
+      category: 'monster',
+      categoryName: 'Quái Vật // Tối Thượng',
+      fallbackName: 'APEX // SUPER TITAN',
+      fallbackDesc: 'Ngẫu nhiên biến dị từ BehemothTitan sau khi chọn hướng Quái Vật.',
+      hp: 1400,
+      speed: 65,
+      range: 65,
+      dmg: 75,
+      cd: 1.3,
+      dmgType: 'Physical',
+      aoe: 55,
+      minerals: 450,
+      energy: 200,
+      time: 28,
+      res: { physical: 0.6, energy: 0.35, explosive: 0.35, arcane: 0.25 },
+      reqTech: 'Hướng Chuyên Hóa: Quái Vật (Full 19/19 Tech)',
+      special: 'Sát thương tối đa nhận phải mỗi lần không vượt quá 5% MaxHP. Gây chấn động AoE khi di chuyển và tấn công.',
+    },
+    {
+      id: 'BroodQueen',
+      category: 'monster',
+      categoryName: 'Quái Vật // Tối Thượng',
+      fallbackName: 'SWARM // BROOD QUEEN',
+      fallbackDesc: 'Sản xuất trực tiếp trong Barracks sau khi chọn hướng Quái Vật. Không có đòn đánh.',
+      hp: 420,
+      speed: 85,
+      range: 0,
+      dmg: 0,
+      cd: 6.0,
+      dmgType: 'Explosive',
+      aoe: 0,
+      minerals: 280,
+      energy: 180,
+      time: 18,
+      res: { physical: 0.25, energy: 0.2, explosive: 0.3, arcane: 0.3 },
+      reqTech: 'Hướng Chuyên Hóa: Quái Vật (Full 19/19 Tech)',
+      special: 'Không tấn công trực tiếp, liên tục đẻ AcidBaneling miễn phí bỏ qua giới hạn Supply.',
+    },
   ];
 
   const buildingList = [
@@ -347,6 +407,36 @@ export const GuideModal: React.FC<GuideModalProps> = ({
       energyRate: 0,
       weapon: 'Không trang bị vũ khí',
       res: { physical: 0.25, energy: 0.35, explosive: 0.1, arcane: 0.25 },
+    },
+    {
+      id: 'Warship',
+      fallbackName: 'ORBITAL // WARSHIP',
+      fallbackDesc: 'Chiến hạm (hướng Khoa Học): công trình di chuyển được do Kỹ sư xây (territory_radius = 0). Tự đẻ 2 Vanguard + 2 LaserMarksman + 2 DarkRocketeer định kỳ không tốn tài nguyên.',
+      hp: 2400,
+      minerals: 500,
+      energy: 350,
+      time: 25,
+      width: 100,
+      height: 70,
+      supply: 0,
+      energyRate: 0,
+      weapon: 'Bệ phóng Rocket 65 Explosive AoE 55px, tầm bắn 280px',
+      res: { physical: 0.55, energy: 0.45, explosive: 0.35, arcane: 0.25 },
+    },
+    {
+      id: 'LaserArtillery',
+      fallbackName: 'PRISM // LASER ARTILLERY',
+      fallbackDesc: 'Xe pháo lazer (hướng Khoa Học): công trình di chuyển được do Kỹ sư xây (territory_radius = 0). Có khiên năng lượng tự hồi.',
+      hp: 1100,
+      minerals: 320,
+      energy: 220,
+      time: 18,
+      width: 70,
+      height: 55,
+      supply: 0,
+      energyRate: 0,
+      weapon: 'Tia Laser tích stack (1 + 2/stack) mỗi 0.2s, tầm bắn 260px + Khiên 300',
+      res: { physical: 0.4, energy: 0.5, explosive: 0.25, arcane: 0.2 },
     },
   ];
 
@@ -564,6 +654,13 @@ export const GuideModal: React.FC<GuideModalProps> = ({
               </div>
 
               {/* Grid 10 đơn vị */}
+              <div className="p-4 rounded-xl border border-amber-500/50 bg-amber-950/20 text-xs md:text-sm text-amber-100 leading-relaxed">
+                <span className="font-bold text-amber-300">⚡ Chuyên Hóa Tối Thượng (Sau khi đạt 19/19 Tech): </span>
+                Chọn duy nhất 1 trong 3 hướng: <span className="text-cyan-300 font-bold">Khoa Học</span> (Chiến Hạm &amp; Xe Pháo Lazer),{' '}
+                <span className="text-purple-300 font-bold">Ma Thuật</span> (Cấm Chú Pháp Sư &amp; Kiếm Tiên 3 cảnh giới Nguyên Anh / Hóa Thần / Độ Kiếp), hoặc{' '}
+                <span className="text-amber-300 font-bold">Quái Vật</span> (Siêu Titan &amp; Bọ Nữ Hoàng).
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {unitList
                   .filter((u) => unitFilter === 'all' || u.category === unitFilter)
@@ -731,6 +828,13 @@ export const GuideModal: React.FC<GuideModalProps> = ({
                 cùng lúc nếu chúng thuộc các nhánh khác nhau (ví dụ: vừa nghiên cứu Khoa Học vừa nghiên cứu Ma Thuật)!
               </div>
 
+              <div className="p-4 rounded-xl border border-amber-500/50 bg-amber-950/20 text-xs md:text-sm text-amber-100 leading-relaxed">
+                <span className="font-bold text-amber-300">⚡ Chuyên Hóa Tối Thượng (Sau khi đạt 19/19 Tech): </span>
+                Chọn duy nhất 1 trong 3 hướng: <span className="text-cyan-300 font-bold">Khoa Học</span> (Chiến Hạm &amp; Xe Pháo Lazer),{' '}
+                <span className="text-purple-300 font-bold">Ma Thuật</span> (Cấm Chú Pháp Sư &amp; Kiếm Tiên 3 cảnh giới Nguyên Anh / Hóa Thần / Độ Kiếp), hoặc{' '}
+                <span className="text-amber-300 font-bold">Quái Vật</span> (Siêu Titan &amp; Bọ Nữ Hoàng).
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Nhánh 1: Khoa học */}
                 <div className="p-4 rounded-xl border border-cyan-800/60 bg-cyan-950/20">
@@ -837,6 +941,13 @@ export const GuideModal: React.FC<GuideModalProps> = ({
                   Bao gồm 2 vòng lặp cốt lõi: <span className="text-cyan-300 font-bold">Vòng Lặp Sản Xuất</span> (kinh tế, nhà cửa, lính, công nghệ)
                   và <span className="text-rose-400 font-bold">Vòng Lặp Quân Sự</span> (tự gom quân và mở đợt tổng tấn công khi đạt đủ lực lượng).
                 </p>
+              </div>
+
+              <div className="p-4 rounded-xl border border-amber-500/50 bg-amber-950/20 text-xs md:text-sm text-amber-100 leading-relaxed">
+                <span className="font-bold text-amber-300">⚡ Chuyên Hóa Tối Thượng (Sau khi đạt 19/19 Tech): </span>
+                Chọn duy nhất 1 trong 3 hướng: <span className="text-cyan-300 font-bold">Khoa Học</span> (Chiến Hạm &amp; Xe Pháo Lazer),{' '}
+                <span className="text-purple-300 font-bold">Ma Thuật</span> (Cấm Chú Pháp Sư &amp; Kiếm Tiên 3 cảnh giới Nguyên Anh / Hóa Thần / Độ Kiếp), hoặc{' '}
+                <span className="text-amber-300 font-bold">Quái Vật</span> (Siêu Titan &amp; Bọ Nữ Hoàng).
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

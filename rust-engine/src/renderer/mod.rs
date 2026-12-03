@@ -242,8 +242,9 @@ pub fn render(engine: &mut GameEngine) {
     // 9. Vẽ Đạn / Tia Laser / Vết chém
     render_projectiles(engine);
 
-    // 9.5. Vẽ Hiệu ứng Hạt (Particles - Mảnh vụn nổ, khói lửa, tia lửa)
+    // 9.5. Vẽ Hiệu ứng Hạt & Sóng xung kích (Particles & Shockwaves)
     render_particles(engine);
+    render_shockwaves(engine);
 
     // 10. Vẽ Bóng công trình khi đang đặt móng (Ghost Building)
     if let Some(b_type) = engine.build_mode {

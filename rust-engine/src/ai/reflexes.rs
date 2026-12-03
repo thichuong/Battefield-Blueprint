@@ -1,7 +1,7 @@
 use super::macro_ops::{
-    command_team_military, execute_team_continuous_recruitment, execute_team_defense,
-    execute_team_eco, execute_team_infrastructure, execute_team_training, try_team_research,
-    MilitaryCommand,
+    command_team_military, ensure_team_specialization, execute_team_continuous_recruitment,
+    execute_team_defense, execute_team_eco, execute_team_infrastructure, execute_team_training,
+    try_team_research, MilitaryCommand,
 };
 use super::reward::AiState;
 use super::state::{
@@ -126,8 +126,10 @@ pub fn apply_strategic_action_for_team(
         .filter(|u| u.team == team && u.unit_type != UnitType::Engineer)
         .count();
     let tech = engine.team_tech(team);
-    let has_endgame_tech =
-        tech.behemoth_mutation || tech.void_cataclysm || tech.dark_matter_rockets;
+    let has_endgame_tech = tech.behemoth_mutation
+        || tech.void_cataclysm
+        || tech.dark_matter_rockets
+        || tech.chosen_specialization.is_some();
     let wave_assault_threshold = if has_endgame_tech { 20 } else { 24 };
 
     // Kiểm tra căn cứ có bị đe dọa trực tiếp không
@@ -159,6 +161,9 @@ pub fn apply_strategic_action_for_team(
                     "energy_shielding",
                     "dark_matter_rockets",
                     "titan_alloy_plating",
+                    "warship_rapid_deploy",
+                    "warship_heavy_ordnance",
+                    "warship_reinforced_hull",
                 ],
             );
             execute_team_training(
@@ -182,6 +187,11 @@ pub fn apply_strategic_action_for_team(
                     "golden_bell_shield",
                     "corrosive_curse",
                     "void_cataclysm",
+                    "forbidden_awakening",
+                    "forbidden_quick_chant",
+                    "forbidden_vitality",
+                    "swordmaster_enlightenment",
+                    "swordmaster_immortal_body",
                 ],
             );
             execute_team_training(
@@ -204,12 +214,19 @@ pub fn apply_strategic_action_for_team(
                     "behemoth_mutation",
                     "hive_proliferation",
                     "acid_banelings",
+                    "apex_mutation_boost",
+                    "super_titan_colossus",
+                    "super_titan_earthshaker",
+                    "queen_rapid_spawning",
+                    "queen_carapace",
+                    "titan_swift_stride",
                 ],
             );
             execute_team_training(
                 engine,
                 team,
                 &[
+                    UnitType::BroodQueen,
                     UnitType::BehemothTitan,
                     UnitType::VoidWarlock,
                     UnitType::LaserMarksman,
@@ -651,10 +668,48 @@ pub fn maintain_continuous_ai_reflexes_for_team(engine: &mut GameEngine, team: T
         engine.team_autoplay_mut(team).config.turret_defense.rows = 2;
     }
 
+    // 4.75. Nếu đã chọn chuyên hóa Khoa học, tự động xây Chiến Hạm & Xe Pháo Laser khi đủ tài nguyên
+    if engine.team_tech(team).chosen_specialization
+        == Some(crate::resources::SpecializationPath::Science)
+    {
+        let warships = engine
+            .buildings
+            .iter()
+            .filter(|b| b.team == team && b.building_type == BuildingType::Warship)
+            .count();
+        let laser_tanks = engine
+            .buildings
+            .iter()
+            .filter(|b| b.team == team && b.building_type == BuildingType::LaserArtillery)
+            .count();
+        if warships < 1 && eco_min >= 500.0 && eco_en >= 300.0 {
+            if let Some((bx, by)) =
+                crate::autoplay::find_team_build_spot(engine, team, BuildingType::Warship)
+            {
+                crate::autoplay::try_team_auto_build(engine, team, BuildingType::Warship, bx, by);
+            }
+        }
+        if laser_tanks < 2 && eco_min >= 350.0 && eco_en >= 220.0 {
+            if let Some((bx, by)) =
+                crate::autoplay::find_team_build_spot(engine, team, BuildingType::LaserArtillery)
+            {
+                crate::autoplay::try_team_auto_build(
+                    engine,
+                    team,
+                    BuildingType::LaserArtillery,
+                    bx,
+                    by,
+                );
+            }
+        }
+    }
+
     // 4.8. Nghiên cứu công nghệ liên tục (Ưu tiên kinh tế & công trình trước khi tới acid baneling)
-    let (active_res_len, tech_en) = (
+    ensure_team_specialization(engine, team);
+    let (active_res_len, tech_en, chosen_spec) = (
         engine.team_tech(team).active_researches.len(),
         engine.team_eco(team).energy,
+        engine.team_tech(team).chosen_specialization,
     );
     if active_res_len < crate::config::MAX_TOTAL_CONCURRENT_RESEARCH && tech_en >= 80.0 {
         let tech_priorities = [
@@ -678,6 +733,7 @@ pub fn maintain_continuous_ai_reflexes_for_team(engine: &mut GameEngine, team: T
             "hive_proliferation",
             "acid_banelings",
         ];
+        let mut started = false;
         for &t in &tech_priorities {
             let (needs_research, target) = {
                 let team_tech = engine.team_tech(team);
@@ -720,7 +776,49 @@ pub fn maintain_continuous_ai_reflexes_for_team(engine: &mut GameEngine, team: T
                     }
                 };
                 if crate::simulation::process_start_research(team_tech, team_eco, cfg, &target) {
+                    started = true;
                     break;
+                }
+            }
+        }
+        if !started {
+            if let Some(spec) = chosen_spec {
+                for &ext_t in crate::autoplay::extended_techs_for_spec(spec) {
+                    let needs_research = {
+                        let team_tech = engine.team_tech(team);
+                        !crate::simulation::is_tech_unlocked(team_tech, ext_t)
+                            && !team_tech
+                                .active_researches
+                                .iter()
+                                .any(|r| r.tech_id == ext_t)
+                    };
+                    if needs_research {
+                        let (team_tech, team_eco, cfg) = match team {
+                            Team::Player => (
+                                &mut engine.player_tech,
+                                &mut engine.player_eco,
+                                &engine.config,
+                            ),
+                            Team::Enemy => (
+                                &mut engine.enemy_tech,
+                                &mut engine.enemy_eco,
+                                &engine.config,
+                            ),
+                            _ => {
+                                let idx = team.index() - 2;
+                                (
+                                    &mut engine.extra_techs[idx],
+                                    &mut engine.extra_ecos[idx],
+                                    &engine.config,
+                                )
+                            }
+                        };
+                        if crate::simulation::process_start_research(
+                            team_tech, team_eco, cfg, ext_t,
+                        ) {
+                            break;
+                        }
+                    }
                 }
             }
         }
@@ -748,8 +846,10 @@ pub fn maintain_continuous_ai_reflexes_for_team(engine: &mut GameEngine, team: T
 
     // 6.2. Tiến công: Chỉ phát động tấn công khi đã tập trung thành đợt lớn
     let tech = engine.team_tech(team);
-    let has_endgame_tech =
-        tech.behemoth_mutation || tech.void_cataclysm || tech.dark_matter_rockets;
+    let has_endgame_tech = tech.behemoth_mutation
+        || tech.void_cataclysm
+        || tech.dark_matter_rockets
+        || tech.chosen_specialization.is_some();
     let assault_threshold = if has_endgame_tech { 20 } else { 24 };
 
     // Chỉ khi đạt quân số đợt lớn mới xuất quân AllOutAssault

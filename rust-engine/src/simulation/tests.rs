@@ -639,6 +639,8 @@ fn test_void_warlock_magic_circle_corrosive_and_building_effects() {
         tick_timer: 0.0,
         damage_pct_per_sec: 0.10,
         damage_type: DamageType::Arcane,
+        caster_id: None,
+        is_forbidden: false,
     });
 
     // Chạy 0.6s để kích hoạt tick text và hiệu ứng đòn đánh
@@ -684,6 +686,8 @@ fn test_void_warlock_magic_circle_damages_building_on_edge_corner_and_cell_bound
             tick_timer: 0.0,
             damage_pct_per_sec: 0.10,
             damage_type: DamageType::Arcane,
+            caster_id: None,
+            is_forbidden: false,
         });
 
         update_magic_circles(&mut engine, 0.5);
@@ -716,6 +720,8 @@ fn test_void_warlock_magic_circle_damages_building_on_edge_corner_and_cell_bound
             tick_timer: 0.0,
             damage_pct_per_sec: 0.10,
             damage_type: DamageType::Arcane,
+            caster_id: None,
+            is_forbidden: false,
         });
 
         update_magic_circles(&mut engine, 0.5);
@@ -746,6 +752,8 @@ fn test_void_warlock_magic_circle_damages_building_on_edge_corner_and_cell_bound
             tick_timer: 0.0,
             damage_pct_per_sec: 0.10,
             damage_type: DamageType::Arcane,
+            caster_id: None,
+            is_forbidden: false,
         });
 
         update_magic_circles(&mut engine, 0.5);
@@ -1150,6 +1158,7 @@ fn test_unit_death_and_acid_baneling_spawn_particles_and_reset_clears() {
         building_damage_mult: 1.0,
         visual: ProjectileVisual::Bullet,
         angle: 0.0,
+        shooter_id: None,
     });
 
     update_projectiles(&mut engine, 0.05);
@@ -1539,4 +1548,559 @@ fn test_territory_perimeter_segments_meet_seamlessly_without_gaps() {
             p2_matches
         );
     }
+}
+
+fn unlock_all_19_techs(tech: &mut TechTreeState) {
+    tech.focused_laser = true;
+    tech.energy_shielding = true;
+    tech.dark_matter_rockets = true;
+    tech.titan_alloy_plating = true;
+    tech.celestial_flying_swords = true;
+    tech.golden_bell_shield = true;
+    tech.corrosive_curse = true;
+    tech.void_cataclysm = true;
+    tech.primeval_scales = true;
+    tech.behemoth_mutation = true;
+    tech.acid_banelings = true;
+    tech.hive_proliferation = true;
+    tech.optical_drills = true;
+    tech.overcharged_reactors = true;
+    tech.fortified_blueprints = true;
+    tech.magnetic_rounds = true;
+    tech.exo_boosters = true;
+    tech.superheated_blades = true;
+    tech.overload_strike = true;
+}
+
+#[test]
+fn test_choose_specialization_requires_full_tree_and_exclusive() {
+    use crate::resources::SpecializationPath;
+    let mut tech = TechTreeState::default();
+    assert!(!is_full_tech_tree_unlocked(&tech));
+    assert!(!process_choose_specialization(&mut tech, SpecializationPath::Science));
+
+    unlock_all_19_techs(&mut tech);
+    assert!(is_full_tech_tree_unlocked(&tech));
+    assert!(process_choose_specialization(&mut tech, SpecializationPath::Science));
+    assert_eq!(tech.chosen_specialization, Some(SpecializationPath::Science));
+
+    // Chỉ được chọn 1 trong 3: 2 nhánh còn lại bị khóa vĩnh viễn
+    assert!(!process_choose_specialization(&mut tech, SpecializationPath::Magic));
+    assert!(!process_choose_specialization(&mut tech, SpecializationPath::Monster));
+    assert_eq!(tech.chosen_specialization, Some(SpecializationPath::Science));
+}
+
+#[test]
+fn test_warship_movable_rocket_and_free_science_squad_spawn() {
+    use crate::resources::SpecializationPath;
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    unlock_all_19_techs(&mut engine.player_tech);
+    assert!(process_choose_specialization(
+        &mut engine.player_tech,
+        SpecializationPath::Science
+    ));
+    engine.player_eco.minerals = 0.0;
+    engine.player_eco.energy = 0.0;
+    engine.player_eco.supply = 200;
+    engine.player_eco.max_supply = 10; // Vượt trần supply vẫn tự đẻ quân
+
+    let mut warship = engine.config.create_building(
+        1,
+        Team::Player,
+        BuildingType::Warship,
+        600.0,
+        600.0,
+        true,
+    );
+    warship.order = UnitOrder::MoveTo { x: 900.0, y: 600.0 };
+    warship.spawn_timer = engine.config.specialization.warship_spawn_interval - 0.05;
+    engine.buildings.push(warship);
+
+    // Chạy 0.2s để Warship di chuyển và kích hoạt chu kỳ đẻ quân
+    update_buildings(&mut engine, 0.2);
+
+    assert!(engine.buildings[0].x > 600.0, "Warship phải di chuyển được");
+    assert_eq!(
+        engine
+            .config
+            .get_building_territory_radius(BuildingType::Warship),
+        0.0
+    );
+
+    let vanguards = engine
+        .units
+        .iter()
+        .filter(|u| u.unit_type == UnitType::Vanguard)
+        .count();
+    let lasers = engine
+        .units
+        .iter()
+        .filter(|u| u.unit_type == UnitType::LaserMarksman)
+        .count();
+    let rockets = engine
+        .units
+        .iter()
+        .filter(|u| u.unit_type == UnitType::DarkRocketeer)
+        .count();
+    assert_eq!(vanguards, 2);
+    assert_eq!(lasers, 2);
+    assert_eq!(rockets, 2);
+}
+
+#[test]
+fn test_laser_artillery_movable_shield_and_ramping_laser() {
+    use crate::resources::SpecializationPath;
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    engine.projectiles.clear();
+    unlock_all_19_techs(&mut engine.player_tech);
+    process_choose_specialization(&mut engine.player_tech, SpecializationPath::Science);
+
+    let mut tank = engine.config.create_building(
+        1,
+        Team::Player,
+        BuildingType::LaserArtillery,
+        500.0,
+        500.0,
+        true,
+    );
+    assert_eq!(tank.max_shield, 300.0);
+    assert_eq!(tank.shield, 300.0);
+    assert_eq!(
+        engine
+            .config
+            .get_building_territory_radius(BuildingType::LaserArtillery),
+        0.0
+    );
+
+    // Kiểm tra khiên hấp thụ sát thương & tự hồi sau 5s
+    apply_damage_to_building(&mut tank, 200.0);
+    assert_eq!(tank.shield, 100.0);
+    assert_eq!(tank.hp, tank.max_hp);
+
+    let mut enemy = engine
+        .config
+        .create_unit(2, Team::Enemy, UnitType::BehemothTitan, 650.0, 500.0);
+    enemy.hp = 2000.0;
+    enemy.max_hp = 2000.0;
+    engine.units.push(enemy);
+
+    tank.order = UnitOrder::AttackTarget {
+        target_id: 2,
+        is_building: false,
+    };
+    engine.buildings.push(tank);
+
+    for _ in 0..5 {
+        update_buildings(&mut engine, 0.25);
+        update_projectiles(&mut engine, 0.05);
+    }
+    assert!(engine.buildings[0].laser_stacks >= 2, "LaserArtillery phải tích stack tia laser");
+}
+
+#[test]
+fn test_forbidden_warlock_evolution_and_forbidden_spell() {
+    use crate::resources::SpecializationPath;
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    engine.magic_circles.clear();
+    engine.config.specialization.forbidden_warlock_evolve_chance = 1.0;
+
+    unlock_all_19_techs(&mut engine.player_tech);
+    process_choose_specialization(&mut engine.player_tech, SpecializationPath::Magic);
+
+    let warlock = engine
+        .config
+        .create_unit(10, Team::Player, UnitType::VoidWarlock, 200.0, 200.0);
+    engine.units.push(warlock);
+
+    let mut target = engine
+        .config
+        .create_unit(11, Team::Enemy, UnitType::Rifleman, 260.0, 200.0);
+    target.hp = 1.0;
+    engine.units.push(target);
+
+    engine.magic_circles.push(MagicCircle {
+        id: 50,
+        team: Team::Player,
+        x: 260.0,
+        y: 200.0,
+        radius: 75.0,
+        lifetime: 5.0,
+        max_lifetime: 5.0,
+        tick_timer: 0.0,
+        damage_pct_per_sec: 0.10,
+        damage_type: DamageType::Arcane,
+        caster_id: Some(10),
+        is_forbidden: false,
+    });
+
+    update_magic_circles(&mut engine, 0.5);
+    let evolved = engine
+        .units
+        .iter()
+        .find(|u| u.id == 10)
+        .expect("Warlock phải còn sống");
+    assert_eq!(evolved.unit_type, UnitType::ForbiddenWarlock);
+    assert!(evolved.attack_range > 125.0);
+
+    // Kiểm tra Cấm Chú Ma Pháp: niệm 2s -> nổ 50% MaxHP + vòng 10%/s trong 5s
+    let mut boss = engine
+        .config
+        .create_unit(12, Team::Enemy, UnitType::BehemothTitan, 350.0, 200.0);
+    boss.max_hp = 1000.0;
+    boss.hp = 1000.0;
+    boss.resistances = Resistances::default();
+    engine.units.push(boss);
+
+    if let Some(fw) = engine.units.iter_mut().find(|u| u.id == 10) {
+        fw.order = UnitOrder::AttackTarget {
+            target_id: 12,
+            is_building: false,
+        };
+    }
+
+    // Bước 1: bắt đầu niệm phép (cast_timer = 2.0s)
+    update_units(&mut engine, 0.1);
+    assert!(engine.units.iter().find(|u| u.id == 10).unwrap().cast_timer > 0.0);
+    assert_eq!(engine.units.iter().find(|u| u.id == 12).unwrap().hp, 1000.0);
+
+    // Bước 2: chạy hết 2.0s niệm phép -> nổ 50% MaxHP (còn <= 500 HP) + tạo vòng cấm chú 5s (radius > 75)
+    for _ in 0..20 {
+        update_units(&mut engine, 0.1);
+    }
+    let boss_after = engine.units.iter().find(|u| u.id == 12).unwrap();
+    assert!(boss_after.hp <= 500.0, "Nổ tức thì 50% MaxHP");
+    let f_circle = engine
+        .magic_circles
+        .iter()
+        .find(|c| c.is_forbidden)
+        .expect("Phải triệu hồi vòng cấm chú");
+    assert!(f_circle.radius > 75.0);
+    assert_eq!(f_circle.damage_pct_per_sec, 0.10);
+}
+
+#[test]
+fn test_taoist_swordmaster_cultivation_realms() {
+    use crate::resources::SpecializationPath;
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    engine.projectiles.clear();
+    engine.config.specialization.swordmaster_breakthrough_chance = 1.0;
+
+    unlock_all_19_techs(&mut engine.player_tech);
+    process_choose_specialization(&mut engine.player_tech, SpecializationPath::Magic);
+
+    let mut sm = engine.config.create_unit(
+        20,
+        Team::Player,
+        UnitType::TaoistSwordmaster,
+        200.0,
+        200.0,
+    );
+    sm.flying_swords = 0;
+    engine.units.push(sm);
+
+    // Tiêu diệt 3 kẻ địch liên tiếp -> tăng tu vi 0 -> 1 (Nguyên Anh) -> 2 (Hóa Thần) -> 3 (Độ Kiếp)
+    for k in 0..3u32 {
+        let mut e = engine
+            .config
+            .create_unit(30 + k, Team::Enemy, UnitType::Rifleman, 250.0, 200.0);
+        e.hp = 1.0;
+        engine.units.push(e);
+        engine.projectiles.push(Projectile {
+            id: 100 + k,
+            team: Team::Player,
+            x: 250.0,
+            y: 200.0,
+            prev_x: 250.0,
+            prev_y: 200.0,
+            target_x: 250.0,
+            target_y: 200.0,
+            speed: 1100.0,
+            damage: 50.0,
+            damage_type: DamageType::Arcane,
+            aoe_radius: 0.0,
+            is_laser: false,
+            lifetime: 0.0,
+            is_melee: false,
+            building_damage_mult: 1.0,
+            visual: ProjectileVisual::FlyingSword,
+            angle: 0.0,
+            shooter_id: Some(20),
+        });
+        update_projectiles(&mut engine, 0.05);
+    }
+
+    assert_eq!(engine.units[0].cultivation_realm, 3);
+    // Ở Độ Kiếp: mỗi 1s sạc 4 kiếm, tối đa 10 kiếm
+    update_units(&mut engine, 1.05);
+    assert_eq!(engine.units[0].flying_swords, 4);
+    update_units(&mut engine, 1.05);
+    update_units(&mut engine, 1.05);
+    assert_eq!(engine.units[0].flying_swords, 10);
+}
+
+#[test]
+fn test_super_titan_random_spawn_damage_cap_and_tremors() {
+    use crate::resources::SpecializationPath;
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    engine.config.specialization.super_titan_spawn_chance = 1.0;
+
+    unlock_all_19_techs(&mut engine.player_tech);
+    process_choose_specialization(&mut engine.player_tech, SpecializationPath::Monster);
+
+    let mut barracks = engine.config.create_building(
+        1,
+        Team::Player,
+        BuildingType::Barracks,
+        400.0,
+        400.0,
+        true,
+    );
+    barracks.training_queue.push(UnitType::BehemothTitan);
+    barracks.training_timer = 19.95;
+    engine.buildings.push(barracks);
+
+    update_buildings(&mut engine, 0.1);
+    let st = engine
+        .units
+        .iter()
+        .find(|u| u.unit_type == UnitType::SuperTitan)
+        .expect("BehemothTitan phải biến dị thành SuperTitan khi chance = 1.0");
+    let st_max_hp = st.max_hp;
+
+    // 1. Sát thương nhận tối đa mỗi lần không vượt quá 5% MaxHP
+    let st_mut = engine.units.iter_mut().find(|u| u.unit_type == UnitType::SuperTitan).unwrap();
+    apply_damage_to_unit_with_cap(st_mut, 9999.0, 0.05);
+    assert!(
+        (st_mut.max_hp - st_mut.hp) <= st_max_hp * 0.05 + 0.01,
+        "SuperTitan chỉ mất tối đa 5% MaxHP mỗi đòn"
+    );
+
+    // 2. Khi di chuyển gây chấn động AoE lên kẻ địch xung quanh
+    st_mut.order = UnitOrder::MoveTo { x: 900.0, y: 400.0 };
+    st_mut.tremor_timer = 0.55;
+    let st_x = st_mut.x;
+    let st_y = st_mut.y;
+    let enemy = engine
+        .config
+        .create_unit(99, Team::Enemy, UnitType::Rifleman, st_x + 30.0, st_y);
+    let e_hp_before = enemy.hp;
+    engine.units.push(enemy);
+
+    update_units(&mut engine, 0.1);
+    let e_after = engine.units.iter().find(|u| u.id == 99).unwrap();
+    assert!(e_after.hp < e_hp_before, "Chấn động khi di chuyển phải gây sát thương địch xung quanh");
+}
+
+#[test]
+fn test_brood_queen_barracks_train_no_attack_spawns_baneling() {
+    use crate::resources::SpecializationPath;
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    assert!(!crate::autoplay::can_train_unit(
+        &engine.player_tech,
+        UnitType::BroodQueen
+    ));
+
+    unlock_all_19_techs(&mut engine.player_tech);
+    process_choose_specialization(&mut engine.player_tech, SpecializationPath::Monster);
+    assert!(crate::autoplay::can_train_unit(
+        &engine.player_tech,
+        UnitType::BroodQueen
+    ));
+
+    engine.player_eco.supply = 200;
+    engine.player_eco.max_supply = 10;
+
+    let mut queen = engine
+        .config
+        .create_unit(1, Team::Player, UnitType::BroodQueen, 500.0, 500.0);
+    assert_eq!(queen.attack_damage, 0.0);
+    queen.spawn_timer = engine.config.specialization.brood_queen_spawn_interval - 0.05;
+    engine.units.push(queen);
+
+    update_units(&mut engine, 0.1);
+    assert_eq!(
+        engine
+            .units
+            .iter()
+            .filter(|u| u.unit_type == UnitType::AcidBaneling)
+            .count(),
+        1,
+        "BroodQueen phải đẻ AcidBaneling bỏ qua giới hạn Supply"
+    );
+}
+
+#[test]
+fn test_extended_specialization_tech_gating_and_science_effects() {
+    use crate::resources::SpecializationPath;
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    engine.player_eco.minerals = 5000.0;
+    engine.player_eco.energy = 5000.0;
+
+    // 1. Chưa chọn hướng chuyên hóa -> không thể nâng công nghệ mở rộng
+    assert!(!process_start_research(
+        &mut engine.player_tech,
+        &mut engine.player_eco,
+        &engine.config,
+        "warship_rapid_deploy",
+    ));
+
+    unlock_all_19_techs(&mut engine.player_tech);
+    assert!(is_full_tech_tree_unlocked(&engine.player_tech));
+    assert!(process_choose_specialization(
+        &mut engine.player_tech,
+        SpecializationPath::Science
+    ));
+
+    // 2. Hướng khác bị khóa vĩnh viễn
+    assert!(!process_start_research(
+        &mut engine.player_tech,
+        &mut engine.player_eco,
+        &engine.config,
+        "forbidden_awakening",
+    ));
+    assert!(!process_start_research(
+        &mut engine.player_tech,
+        &mut engine.player_eco,
+        &engine.config,
+        "titan_swift_stride",
+    ));
+
+    // 3. Đặt Warship trước khi hoàn tất tech -> HP và spawn tốc độ phải tăng theo
+    let mut warship =
+        engine
+            .config
+            .create_building(1, Team::Player, BuildingType::Warship, 300.0, 300.0, true);
+    let base_hp = warship.max_hp;
+    warship.spawn_timer = (engine.config.specialization.warship_spawn_interval * 0.65) - 0.05;
+    engine.buildings.push(warship);
+
+    for tech_id in [
+        "warship_rapid_deploy",
+        "warship_reinforced_hull",
+        "warship_heavy_ordnance",
+    ] {
+        assert!(process_start_research(
+            &mut engine.player_tech,
+            &mut engine.player_eco,
+            &engine.config,
+            tech_id,
+        ));
+        let completed = process_update_tech_research(
+            Team::Player,
+            &mut engine.player_tech,
+            &mut engine.buildings,
+            &mut engine.units,
+            &engine.config,
+            30.0,
+        );
+        assert_eq!(completed, vec![tech_id.to_string()]);
+    }
+    assert!(engine.player_tech.warship_rapid_deploy);
+    assert!(engine.player_tech.warship_reinforced_hull);
+    assert!(engine.player_tech.warship_heavy_ordnance);
+
+    // HP Warship tăng +40%
+    assert!(
+        (engine.buildings[0].max_hp - base_hp * 1.40).abs() < 0.1,
+        "Warship HP phải tăng 40%"
+    );
+
+    // Warship triển khai quân nhanh hơn (-35% thời gian)
+    update_buildings(&mut engine, 0.1);
+    assert!(
+        engine.units.len() >= 6,
+        "Warship phải tự sản xuất đội lính nhanh hơn sau nâng cấp Triển Khai Thần Tốc"
+    );
+}
+
+#[test]
+fn test_extended_magic_and_monster_effects() {
+    use crate::resources::SpecializationPath;
+    // Test Magic extended techs
+    let mut m_engine = GameEngine::new_headless();
+    m_engine.units.clear();
+    m_engine.buildings.clear();
+    unlock_all_19_techs(&mut m_engine.player_tech);
+    process_choose_specialization(&mut m_engine.player_tech, SpecializationPath::Magic);
+    m_engine.player_tech.forbidden_vitality = true;
+    m_engine.player_tech.forbidden_quick_chant = true;
+    m_engine.player_tech.swordmaster_enlightenment = true;
+    m_engine.player_tech.swordmaster_immortal_body = true;
+
+    let mut fw = m_engine
+        .config
+        .create_unit(1, Team::Player, UnitType::ForbiddenWarlock, 300.0, 300.0);
+    let base_fw_hp = fw.max_hp;
+    crate::simulation::apply_tech_bonuses_to_unit(&mut fw, &m_engine.player_tech);
+    assert!((fw.max_hp - base_fw_hp * 1.45).abs() < 0.1);
+    fw.current_cooldown = 0.0;
+    fw.order = UnitOrder::AttackTarget {
+        target_id: 2,
+        is_building: false,
+    };
+    let enemy = m_engine
+        .config
+        .create_unit(2, Team::Enemy, UnitType::Rifleman, 360.0, 300.0);
+    m_engine.units.push(fw);
+    m_engine.units.push(enemy);
+    update_units(&mut m_engine, 0.05);
+    assert!(
+        m_engine.units[0].cast_timer > 0.0 && m_engine.units[0].cast_timer <= 1.11,
+        "Cấm chú niệm phép phải giảm 45% thời gian (<= 1.1s), got {}",
+        m_engine.units[0].cast_timer
+    );
+
+    // Test Monster extended techs
+    let mut z_engine = GameEngine::new_headless();
+    z_engine.units.clear();
+    z_engine.buildings.clear();
+    unlock_all_19_techs(&mut z_engine.player_tech);
+    process_choose_specialization(&mut z_engine.player_tech, SpecializationPath::Monster);
+    z_engine.player_tech.super_titan_colossus = true;
+    z_engine.player_tech.super_titan_earthshaker = true;
+    z_engine.player_tech.titan_swift_stride = true;
+    z_engine.player_tech.queen_carapace = true;
+    z_engine.player_tech.queen_rapid_spawning = true;
+
+    let mut st = z_engine
+        .config
+        .create_unit(10, Team::Player, UnitType::SuperTitan, 400.0, 400.0);
+    let st_base_hp = st.max_hp;
+    let st_base_spd = st.speed;
+    crate::simulation::apply_tech_bonuses_to_unit(&mut st, &z_engine.player_tech);
+    assert!((st.max_hp - st_base_hp * 1.40).abs() < 0.1);
+    assert!((st.speed - st_base_spd * 1.25 * 1.35).abs() < 0.1);
+
+    let mut queen = z_engine
+        .config
+        .create_unit(11, Team::Player, UnitType::BroodQueen, 450.0, 400.0);
+    let q_base_hp = queen.max_hp;
+    crate::simulation::apply_tech_bonuses_to_unit(&mut queen, &z_engine.player_tech);
+    assert!((queen.max_hp - q_base_hp * 1.45).abs() < 0.1);
+    queen.spawn_timer = z_engine.config.specialization.brood_queen_spawn_interval * 0.65 - 0.05;
+    z_engine.units.push(queen);
+    update_units(&mut z_engine, 0.1);
+    assert_eq!(
+        z_engine
+            .units
+            .iter()
+            .filter(|u| u.unit_type == UnitType::AcidBaneling)
+            .count(),
+        1,
+        "BroodQueen nâng cấp Ổ Ấp Siêu Tốc phải sinh bọ ở 65% thời gian gốc"
+    );
 }

@@ -63,6 +63,12 @@ export interface BuildingStatsConfig {
   turret_damage_type: 'Physical' | 'Energy' | 'Explosive' | 'Arcane';
   turret_projectile_speed: number;
   territory_radius: number;
+  speed?: number;
+  max_shield?: number;
+  shield_recharge_interval?: number;
+  turret_aoe_radius?: number;
+  auto_spawn_interval?: number;
+  auto_spawn_units?: Array<{ unit_type: string; count: number }>;
 }
 
 export interface EconomyConfig {
@@ -88,12 +94,36 @@ export interface TechItemConfig {
   research_time: number;
 }
 
+export interface SpecializationConfig {
+  warship_spawn_interval: number;
+  warship_spawn_units: Array<{ unit_type: string; count: number }>;
+  forbidden_warlock_evolve_chance: number;
+  forbidden_spell_cast_time: number;
+  forbidden_spell_instant_pct: number;
+  forbidden_spell_dot_pct: number;
+  forbidden_spell_duration: number;
+  forbidden_spell_radius: number;
+  swordmaster_breakthrough_chance: number;
+  swordmaster_damage_bonus_per_realm: number[];
+  swordmaster_regen_per_realm: number[];
+  swordmaster_max_swords_per_realm: number[];
+  super_titan_spawn_chance: number;
+  super_titan_max_damage_pct: number;
+  super_titan_tremor_interval: number;
+  super_titan_tremor_radius: number;
+  super_titan_tremor_damage: number;
+  brood_queen_spawn_interval: number;
+}
+
 export interface GameConfigData {
   units: Record<string, UnitStatsConfig>;
   buildings: Record<string, BuildingStatsConfig>;
   economy: EconomyConfig;
   techs: Record<string, TechItemConfig>;
+  specialization?: SpecializationConfig;
 }
+
+export type SpecializationPath = 'science' | 'magic' | 'monster';
 
 export interface TechState {
   // Khoa học
@@ -127,6 +157,23 @@ export interface TechState {
   current_research: string | null;
   research_progress: number;
   research_total_time: number;
+  chosen_specialization?: SpecializationPath | null;
+
+  // Công nghệ mở rộng sau chuyên hóa
+  warship_rapid_deploy?: boolean;
+  warship_heavy_ordnance?: boolean;
+  warship_reinforced_hull?: boolean;
+  forbidden_awakening?: boolean;
+  forbidden_vitality?: boolean;
+  forbidden_quick_chant?: boolean;
+  swordmaster_enlightenment?: boolean;
+  swordmaster_immortal_body?: boolean;
+  apex_mutation_boost?: boolean;
+  super_titan_colossus?: boolean;
+  super_titan_earthshaker?: boolean;
+  queen_rapid_spawning?: boolean;
+  queen_carapace?: boolean;
+  titan_swift_stride?: boolean;
 }
 
 export interface ActiveResearch {
@@ -196,6 +243,7 @@ export interface AutoPlayConfig {
   enabled: boolean;
   priority_techs: string[];
   preferred_formation?: FormationType | string;
+  preferred_specialization?: SpecializationPath | string | null;
   turret_defense: TurretDefenseLine;
   loops: AutoLoop[];
 }

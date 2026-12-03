@@ -344,6 +344,8 @@ impl GpuCacheManager {
             BuildingType::Barracks,
             BuildingType::TurretTower,
             BuildingType::EnergyConverter,
+            BuildingType::Warship,
+            BuildingType::LaserArtillery,
         ];
 
         let mut building_sprites = Vec::with_capacity(all_buildings.len());
@@ -410,13 +412,16 @@ impl GpuCacheManager {
             UnitType::VoidWarlock,
             UnitType::BehemothTitan,
             UnitType::AcidBaneling,
+            UnitType::ForbiddenWarlock,
+            UnitType::SuperTitan,
+            UnitType::BroodQueen,
         ];
 
         let num_anim_frames = 13;
         let mut unit_sprites = Vec::with_capacity(all_units.len());
 
         for &ut in &all_units {
-            let sprite_dim: u32 = if ut == UnitType::BehemothTitan {
+            let sprite_dim: u32 = if matches!(ut, UnitType::BehemothTitan | UnitType::SuperTitan) {
                 96
             } else {
                 64
@@ -435,7 +440,11 @@ impl GpuCacheManager {
                         let cy = (sprite_dim as f64) * 0.75; // Đáy chân tại cy + 1
 
                         // Bóng đổ tiếp xúc (Contact Shadow) dưới chân lính
-                        let shadow_scale = if ut == UnitType::BehemothTitan { 1.35 } else { 1.0 };
+                        let shadow_scale = match ut {
+                            UnitType::SuperTitan => 1.60,
+                            UnitType::BehemothTitan | UnitType::BroodQueen => 1.35,
+                            _ => 1.0,
+                        };
                         ctx.set_fill_style_str("rgba(2, 6, 23, 0.55)");
                         ctx.begin_path();
                         let _ = ctx.ellipse(

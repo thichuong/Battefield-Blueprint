@@ -6,6 +6,7 @@ use crate::config::{
     SELECTION_PANEL_WIDTH,
 };
 use crate::map::{MAP_HEIGHT, MAP_WIDTH};
+use crate::resources::SpecializationPath;
 use crate::simulation::commands::set_player_formation_and_reform;
 use crate::simulation::economy::send_sync_event;
 use crate::GameEngine;
@@ -124,7 +125,7 @@ pub fn handle_command_card_click(engine: &mut GameEngine, rel_x: f32, rel_y: f32
     let col_step = COMMAND_CARD_BTN_WIDTH + COMMAND_CARD_GAP;
     let row_step = COMMAND_CARD_BTN_HEIGHT + COMMAND_CARD_GAP;
     let col = ((rel_x - COMMAND_CARD_PADDING).max(0.0) / col_step).min(2.0) as usize;
-    let row = ((rel_y - COMMAND_CARD_PADDING).max(0.0) / row_step).min(2.0) as usize;
+    let row = ((rel_y - COMMAND_CARD_PADDING).max(0.0) / row_step).min(3.0) as usize;
     let btn_idx = row * 3 + col;
 
     // Nếu đang chọn Worker -> Nút xây nhà
@@ -136,6 +137,7 @@ pub fn handle_command_card_click(engine: &mut GameEngine, rel_x: f32, rel_y: f32
     });
 
     if has_worker {
+        let is_science = engine.player_tech.chosen_specialization == Some(SpecializationPath::Science);
         match btn_idx {
             0 => engine.build_mode = Some(BuildingType::SupplyDepot),
             1 => engine.build_mode = Some(BuildingType::PowerReactor),
@@ -143,7 +145,9 @@ pub fn handle_command_card_click(engine: &mut GameEngine, rel_x: f32, rel_y: f32
             3 => engine.build_mode = Some(BuildingType::TurretTower),
             4 => engine.build_mode = Some(BuildingType::CommandCenter),
             5 => engine.build_mode = Some(BuildingType::EnergyConverter),
-            6 => {
+            6 if is_science => engine.build_mode = Some(BuildingType::Warship),
+            7 if is_science => engine.build_mode = Some(BuildingType::LaserArtillery),
+            9..=11 => {
                 let next_form = engine.team_formation(Team::Player).next();
                 set_player_formation_and_reform(engine, next_form);
                 engine.outgoing_events.push(EngineToReactEvent::PlaySound {
@@ -205,6 +209,11 @@ pub fn handle_command_card_click(engine: &mut GameEngine, rel_x: f32, rel_y: f32
                     8 if engine.player_tech.acid_banelings => {
                         try_queue_unit(engine, bid, UnitType::AcidBaneling);
                     }
+                    9 if engine.player_tech.chosen_specialization
+                        == Some(SpecializationPath::Monster) =>
+                    {
+                        try_queue_unit(engine, bid, UnitType::BroodQueen);
+                    }
                     _ => {}
                 },
                 _ => {}
@@ -217,7 +226,7 @@ pub fn handle_command_card_right_click(engine: &mut GameEngine, rel_x: f32, rel_
     let col_step = COMMAND_CARD_BTN_WIDTH + COMMAND_CARD_GAP;
     let row_step = COMMAND_CARD_BTN_HEIGHT + COMMAND_CARD_GAP;
     let col = ((rel_x - COMMAND_CARD_PADDING).max(0.0) / col_step).min(2.0) as usize;
-    let row = ((rel_y - COMMAND_CARD_PADDING).max(0.0) / row_step).min(2.0) as usize;
+    let row = ((rel_y - COMMAND_CARD_PADDING).max(0.0) / row_step).min(3.0) as usize;
     let btn_idx = row * 3 + col;
 
     if let Some(bid) = engine.selected_building_id {
@@ -256,6 +265,11 @@ pub fn handle_command_card_right_click(engine: &mut GameEngine, rel_x: f32, rel_
                     }
                     8 if engine.player_tech.acid_banelings => {
                         try_cancel_unit(engine, bid, UnitType::AcidBaneling);
+                    }
+                    9 if engine.player_tech.chosen_specialization
+                        == Some(SpecializationPath::Monster) =>
+                    {
+                        try_cancel_unit(engine, bid, UnitType::BroodQueen);
                     }
                     _ => {}
                 },

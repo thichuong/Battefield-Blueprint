@@ -15,6 +15,9 @@ fn test_default_game_config_has_all_units_and_buildings() {
         UnitType::VoidWarlock,
         UnitType::BehemothTitan,
         UnitType::AcidBaneling,
+        UnitType::ForbiddenWarlock,
+        UnitType::SuperTitan,
+        UnitType::BroodQueen,
     ];
     for u in unit_types {
         assert!(cfg.get_unit(u).is_some(), "Missing config for unit {:?}", u);
@@ -27,6 +30,8 @@ fn test_default_game_config_has_all_units_and_buildings() {
         BuildingType::Barracks,
         BuildingType::TurretTower,
         BuildingType::EnergyConverter,
+        BuildingType::Warship,
+        BuildingType::LaserArtillery,
     ];
     for b in building_types {
         assert!(
@@ -35,6 +40,8 @@ fn test_default_game_config_has_all_units_and_buildings() {
             b
         );
     }
+    assert_eq!(cfg.get_building_territory_radius(BuildingType::Warship), 0.0);
+    assert_eq!(cfg.get_building_territory_radius(BuildingType::LaserArtillery), 0.0);
 }
 
 #[test]

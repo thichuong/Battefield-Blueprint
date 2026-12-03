@@ -1,4 +1,5 @@
 use crate::components::*;
+use crate::resources::SpecializationPath;
 use crate::GameEngine;
 
 pub fn calculate_effective_damage(raw_dmg: f32, dmg_type: DamageType, res: &Resistances) -> f32 {
@@ -12,9 +13,19 @@ pub fn calculate_effective_damage(raw_dmg: f32, dmg_type: DamageType, res: &Resi
     (raw_dmg * factor).max(1.0)
 }
 
-/// Trừ sát thương vào Khiên trước (nếu có), phần còn lại trừ vào Máu
-pub fn apply_damage_to_unit(unit: &mut Unit, taken: f32) -> f32 {
-    let mut remaining = taken;
+/// Trừ sát thương vào Khiên trước (nếu có), phần còn lại trừ vào Máu.
+/// Với SuperTitan: mỗi lần nhận sát thương bị giới hạn tối đa theo `max_pct` (mặc định 5% MaxHP).
+pub fn apply_damage_to_unit_with_cap(
+    unit: &mut Unit,
+    taken: f32,
+    super_titan_max_pct: f32,
+) -> f32 {
+    let actual_taken = if unit.unit_type == UnitType::SuperTitan && unit.max_hp > 0.0 {
+        taken.min(unit.max_hp * super_titan_max_pct.max(0.01))
+    } else {
+        taken
+    };
+    let mut remaining = actual_taken;
     if unit.shield > 0.0 {
         if unit.shield >= remaining {
             unit.shield -= remaining;
@@ -28,7 +39,311 @@ pub fn apply_damage_to_unit(unit: &mut Unit, taken: f32) -> f32 {
         unit.hp -= remaining;
     }
     unit.hit_flash_timer = 0.08;
+    actual_taken
+}
+
+/// Trừ sát thương vào Khiên trước (nếu có), phần còn lại trừ vào Máu (dùng ngưỡng mặc định 5% cho SuperTitan).
+pub fn apply_damage_to_unit(unit: &mut Unit, taken: f32) -> f32 {
+    apply_damage_to_unit_with_cap(unit, taken, 0.05)
+}
+
+/// Trừ sát thương vào Khiên công trình trước (nếu có, ví dụ LaserArtillery), phần còn lại trừ vào Máu.
+pub fn apply_damage_to_building(b: &mut Building, taken: f32) -> f32 {
+    let mut remaining = taken;
+    if b.shield > 0.0 {
+        if b.shield >= remaining {
+            b.shield -= remaining;
+            remaining = 0.0;
+        } else {
+            remaining -= b.shield;
+            b.shield = 0.0;
+        }
+    }
+    if remaining > 0.0 {
+        b.hp -= remaining;
+    }
+    b.under_attack_timer = crate::config::BUILDING_UNDER_ATTACK_DURATION;
+    b.hit_flash_timer = 0.08;
     taken
+}
+
+/// Thưởng tiến hóa hoặc tăng tu vi cho Pháp Sư / Kiếm Tiên khi hạ gục mục tiêu.
+pub fn handle_magic_kill_triggers(engine: &mut GameEngine, killer_id: u32) {
+    let spec_cfg = engine.config.specialization.clone();
+    let idx = engine
+        .units
+        .iter()
+        .position(|u| u.id == killer_id && u.hp > 0.0);
+    let Some(u_idx) = idx else {
+        return;
+    };
+
+    let team = engine.units[u_idx].team;
+    let (
+        chosen_spec,
+        has_awakening,
+        has_vitality,
+        has_enlightenment,
+        has_immortal_body,
+    ) = {
+        let t = engine.team_tech(team);
+        (
+            t.chosen_specialization,
+            t.forbidden_awakening,
+            t.forbidden_vitality,
+            t.swordmaster_enlightenment,
+            t.swordmaster_immortal_body,
+        )
+    };
+    if chosen_spec != Some(SpecializationPath::Magic) {
+        return;
+    }
+
+    let u_type = engine.units[u_idx].unit_type;
+    if u_type == UnitType::VoidWarlock {
+        let evolve_chance = if has_awakening {
+            (spec_cfg.forbidden_warlock_evolve_chance + 0.30).min(0.95)
+        } else {
+            spec_cfg.forbidden_warlock_evolve_chance
+        };
+        if fastrand::f32() < evolve_chance {
+            let (new_hp, new_range, new_cd, new_aoe, new_res, new_dps) = {
+                if let Some(cfg) = engine.config.get_unit(UnitType::ForbiddenWarlock) {
+                    (
+                        cfg.hp,
+                        cfg.attack_range,
+                        cfg.attack_cooldown,
+                        cfg.aoe_radius,
+                        cfg.resistances,
+                        cfg.percent_max_hp_dps,
+                    )
+                } else {
+                    (
+                        240.0,
+                        210.0,
+                        3.0,
+                        125.0,
+                        Resistances {
+                            physical: 0.20,
+                            energy: 0.35,
+                            explosive: 0.25,
+                            arcane: 0.65,
+                        },
+                        0.10,
+                    )
+                }
+            };
+            let u = &mut engine.units[u_idx];
+            u.unit_type = UnitType::ForbiddenWarlock;
+            let vitality_mult = if has_vitality { 1.45 } else { 1.0 };
+            u.max_hp = (new_hp * vitality_mult).max(u.max_hp);
+            u.hp = u.max_hp;
+            u.attack_range = new_range;
+            u.attack_cooldown = new_cd;
+            u.aoe_radius = new_aoe;
+            u.resistances = new_res;
+            u.percent_max_hp_dps = new_dps;
+            u.cast_timer = 0.0;
+            u.cast_target = None;
+            let ux = u.x;
+            let uy = u.y;
+            if !engine.is_headless {
+                engine.spawn_particles(ux, uy, 16, "#c084fc", 120.0, 2.8, 0.5);
+                let ft_id = engine.alloc_id();
+                engine.floating_texts.push(FloatingText {
+                    id: ft_id,
+                    text: "TIẾN HÓA: CẤM CHÚ PHÁP SƯ!".to_string(),
+                    x: ux,
+                    y: uy - 24.0,
+                    color: "#e879f9".to_string(),
+                    lifetime: 1.6,
+                    max_lifetime: 1.6,
+                });
+                engine
+                    .outgoing_events
+                    .push(crate::bridge::EngineToReactEvent::PlaySound {
+                        sound: "ascension".to_string(),
+                    });
+            }
+        }
+    } else if u_type == UnitType::TaoistSwordmaster {
+        let cur_realm = engine.units[u_idx].cultivation_realm;
+        let breakthrough_chance = if has_enlightenment {
+            (spec_cfg.swordmaster_breakthrough_chance + 0.25).min(0.95)
+        } else {
+            spec_cfg.swordmaster_breakthrough_chance
+        };
+        if cur_realm < 3 && fastrand::f32() < breakthrough_chance {
+            let next_realm = cur_realm + 1;
+            let u = &mut engine.units[u_idx];
+            u.cultivation_realm = next_realm;
+            if has_immortal_body {
+                u.max_hp *= 1.25;
+                u.hp = (u.hp + u.max_hp * 0.45).min(u.max_hp);
+            } else {
+                u.hp = (u.hp + u.max_hp * 0.25).min(u.max_hp);
+            }
+            let ux = u.x;
+            let uy = u.y;
+            let realm_label = match next_realm {
+                1 => "ĐỘT PHÁ: NGUYÊN ANH!",
+                2 => "ĐỘT PHÁ: HÓA THẦN!",
+                _ => "ĐỘT PHÁ: ĐỘ KIẾP!",
+            };
+            if !engine.is_headless {
+                engine.spawn_particles(ux, uy, 14, "#facc15", 110.0, 2.5, 0.45);
+                let ft_id = engine.alloc_id();
+                engine.floating_texts.push(FloatingText {
+                    id: ft_id,
+                    text: realm_label.to_string(),
+                    x: ux,
+                    y: uy - 24.0,
+                    color: "#facc15".to_string(),
+                    lifetime: 1.6,
+                    max_lifetime: 1.6,
+                });
+                engine
+                    .outgoing_events
+                    .push(crate::bridge::EngineToReactEvent::PlaySound {
+                        sound: "ascension".to_string(),
+                    });
+            }
+        }
+    }
+}
+
+/// Gây sát thương AoE tức thì qua SpatialGrid (dùng chung cho nổ Cấm Chú 50% MaxHP và Chấn Động Siêu Titan).
+#[allow(clippy::too_many_arguments)]
+pub fn apply_instant_aoe_damage(
+    engine: &mut GameEngine,
+    team: Team,
+    x: f32,
+    y: f32,
+    radius: f32,
+    flat_damage: f32,
+    pct_max_hp: f32,
+    dmg_type: DamageType,
+    killer_id: Option<u32>,
+) {
+    let factions = engine.team_factions();
+    engine
+        .spatial_grid
+        .ensure_synced(&engine.units, &engine.buildings, &factions);
+
+    let team_idx = team.index() % 8;
+    let my_faction = factions[team_idx];
+    let has_corrosive = engine.team_tech(team).corrosive_curse;
+    let super_titan_cap = engine.config.specialization.super_titan_max_damage_pct;
+
+    let mut affected_units = std::mem::take(&mut engine.scratchpad.affected_units);
+    let mut affected_buildings = std::mem::take(&mut engine.scratchpad.affected_buildings);
+    let mut new_texts = std::mem::take(&mut engine.scratchpad.new_floating_texts);
+    let mut kill_events = std::mem::take(&mut engine.scratchpad.unit_kill_events);
+    affected_units.clear();
+    affected_buildings.clear();
+    new_texts.clear();
+    kill_events.clear();
+
+    let building_corner_pad = (engine.spatial_grid.max_entity_radius() * 0.45).max(25.0);
+    engine.spatial_grid.for_each_hostile_in_radius(
+        glam::Vec2::new(x, y),
+        radius + building_corner_pad,
+        my_faction,
+        |entity, dist| {
+            if entity.is_building {
+                affected_buildings.push((entity.index, dist));
+            } else if dist <= radius + entity.radius {
+                affected_units.push((entity.index, dist));
+            }
+        },
+    );
+
+    for &(u_idx, _d) in &affected_units {
+        if u_idx < engine.units.len() {
+            let u = &mut engine.units[u_idx];
+            let was_alive = u.hp > 0.0;
+            let raw = flat_damage + pct_max_hp * u.max_hp;
+            let taken = calculate_effective_damage(raw, dmg_type, &u.resistances);
+            let actual_taken = apply_damage_to_unit_with_cap(u, taken, super_titan_cap);
+            if was_alive && u.hp <= 0.0 {
+                if let Some(kid) = killer_id {
+                    kill_events.push((kid, team));
+                }
+            }
+            if has_corrosive {
+                u.resistances.physical = (u.resistances.physical - 0.04).max(0.0);
+                u.resistances.energy = (u.resistances.energy - 0.04).max(0.0);
+                u.resistances.explosive = (u.resistances.explosive - 0.04).max(0.0);
+                u.resistances.arcane = (u.resistances.arcane - 0.04).max(0.0);
+            }
+            if !engine.is_headless {
+                new_texts.push(FloatingText {
+                    id: 0,
+                    text: format!("-{:.0}", actual_taken),
+                    x: u.x,
+                    y: u.y - 14.0,
+                    color: dmg_type.color_code().to_string(),
+                    lifetime: 0.75,
+                    max_lifetime: 0.75,
+                });
+            }
+        }
+    }
+
+    for &(b_idx, _d) in &affected_buildings {
+        if b_idx < engine.buildings.len() {
+            let b = &mut engine.buildings[b_idx];
+            let hw = b.width * 0.5;
+            let hh = b.height * 0.5;
+            let closest_x = x.clamp(b.x - hw, b.x + hw);
+            let closest_y = y.clamp(b.y - hh, b.y + hh);
+            let dx = x - closest_x;
+            let dy = y - closest_y;
+            if dx * dx + dy * dy > radius * radius {
+                continue;
+            }
+            let was_alive = b.hp > 0.0;
+            let b_rad = b.width.max(b.height) * 0.5;
+            let raw = flat_damage + pct_max_hp * b.max_hp;
+            let taken = calculate_effective_damage(raw, dmg_type, &b.resistances);
+            apply_damage_to_building(b, taken);
+            if was_alive && b.hp <= 0.0 {
+                if let Some(kid) = killer_id {
+                    kill_events.push((kid, team));
+                }
+            }
+            if !engine.is_headless {
+                new_texts.push(FloatingText {
+                    id: 0,
+                    text: format!("-{:.0}", taken),
+                    x: b.x,
+                    y: b.y - b_rad,
+                    color: dmg_type.color_code().to_string(),
+                    lifetime: 0.8,
+                    max_lifetime: 0.8,
+                });
+            }
+        }
+    }
+
+    for mut ft in new_texts.drain(..) {
+        ft.id = engine.alloc_id();
+        engine.floating_texts.push(ft);
+    }
+
+    affected_units.clear();
+    affected_buildings.clear();
+    engine.scratchpad.affected_units = affected_units;
+    engine.scratchpad.affected_buildings = affected_buildings;
+    engine.scratchpad.new_floating_texts = new_texts;
+
+    crate::simulation::cleanup_dead_units(engine);
+    crate::simulation::cleanup_dead_buildings(engine);
+
+    for (kid, _t) in kill_events.drain(..) {
+        handle_magic_kill_triggers(engine, kid);
+    }
+    engine.scratchpad.unit_kill_events = kill_events;
 }
 
 pub fn update_magic_circles(engine: &mut GameEngine, dt: f32) {
@@ -46,6 +361,9 @@ pub fn update_magic_circles(engine: &mut GameEngine, dt: f32) {
     new_texts.clear();
     let mut affected_units = std::mem::take(&mut engine.scratchpad.affected_units);
     let mut affected_buildings = std::mem::take(&mut engine.scratchpad.affected_buildings);
+    let mut kill_events = std::mem::take(&mut engine.scratchpad.unit_kill_events);
+    kill_events.clear();
+    let super_titan_cap = engine.config.specialization.super_titan_max_damage_pct;
     let default_dps = engine
         .config
         .get_unit(UnitType::VoidWarlock)
@@ -93,11 +411,17 @@ pub fn update_magic_circles(engine: &mut GameEngine, dt: f32) {
         for &(u_idx, _dist) in &affected_units {
             if u_idx < engine.units.len() {
                 let u = &mut engine.units[u_idx];
+                let was_alive = u.hp > 0.0;
                 // Sát thương theo % máu tối đa mỗi giây từ config (mặc định 10% max HP/s)
                 let raw_dmg = circle_dps * u.max_hp * dt;
                 // Sát thương tính qua hệ số Kháng sát thương như các đòn đánh thường
                 let taken = calculate_effective_damage(raw_dmg, dmg_type, &u.resistances);
-                apply_damage_to_unit(u, taken);
+                let actual_taken = apply_damage_to_unit_with_cap(u, taken, super_titan_cap);
+                if was_alive && u.hp <= 0.0 {
+                    if let Some(cid) = circle.caster_id {
+                        kill_events.push((cid, circle.team));
+                    }
+                }
 
                 // Hiệu ứng đòn đánh: Lời nguyền ăn mòn (Corrosive Curse) bào mòn kháng kẻ địch khi dính sát thương
                 if has_corrosive[c_team_idx] && should_tick_text {
@@ -110,9 +434,14 @@ pub fn update_magic_circles(engine: &mut GameEngine, dt: f32) {
                 if should_tick_text && !engine.is_headless {
                     let tick_raw = circle_dps * u.max_hp * 0.5;
                     let tick_taken = calculate_effective_damage(tick_raw, dmg_type, &u.resistances);
+                    let display_taken = if actual_taken < taken && taken > 0.0 {
+                        tick_taken.min(u.max_hp * super_titan_cap)
+                    } else {
+                        tick_taken
+                    };
                     new_texts.push(FloatingText {
                         id: 0,
-                        text: format!("-{:.0}", tick_taken),
+                        text: format!("-{:.0}", display_taken),
                         x: u.x,
                         y: u.y - 12.0,
                         color: dmg_type.color_code().to_string(),
@@ -135,12 +464,16 @@ pub fn update_magic_circles(engine: &mut GameEngine, dt: f32) {
                 if dx * dx + dy * dy > circle.radius * circle.radius {
                     continue;
                 }
+                let was_alive = b.hp > 0.0;
                 let b_rad = b.width.max(b.height) * 0.5;
                 let raw_dmg = circle_dps * b.max_hp * dt;
                 let taken = calculate_effective_damage(raw_dmg, dmg_type, &b.resistances);
-                b.hp -= taken;
-                // Hiệu ứng bị tấn công như các đơn vị khác (làm chậm xây dựng, báo động đỏ)
-                b.under_attack_timer = crate::config::BUILDING_UNDER_ATTACK_DURATION;
+                apply_damage_to_building(b, taken);
+                if was_alive && b.hp <= 0.0 {
+                    if let Some(cid) = circle.caster_id {
+                        kill_events.push((cid, circle.team));
+                    }
+                }
 
                 if should_tick_text && !engine.is_headless {
                     let tick_raw = circle_dps * b.max_hp * 0.5;
@@ -173,6 +506,11 @@ pub fn update_magic_circles(engine: &mut GameEngine, dt: f32) {
     engine.magic_circles.retain(|c| c.lifetime > 0.0);
     crate::simulation::cleanup_dead_units(engine);
     crate::simulation::cleanup_dead_buildings(engine);
+
+    for (killer_id, _team) in kill_events.drain(..) {
+        handle_magic_kill_triggers(engine, killer_id);
+    }
+    engine.scratchpad.unit_kill_events = kill_events;
 }
 
 pub fn update_projectiles(engine: &mut GameEngine, dt: f32) {
@@ -192,6 +530,9 @@ pub fn update_projectiles(engine: &mut GameEngine, dt: f32) {
     explosions.clear();
     let mut hit_units = std::mem::take(&mut engine.scratchpad.affected_units);
     let mut hit_buildings = std::mem::take(&mut engine.scratchpad.affected_buildings);
+    let mut kill_events = std::mem::take(&mut engine.scratchpad.unit_kill_events);
+    kill_events.clear();
+    let super_titan_cap = engine.config.specialization.super_titan_max_damage_pct;
 
     for p in engine.projectiles.iter_mut() {
         p.lifetime -= dt;
@@ -231,10 +572,11 @@ pub fn update_projectiles(engine: &mut GameEngine, dt: f32) {
                 },
             );
 
-            // Sát thương lính địch (hấp thụ vào Khiên trước nếu có)
+            // Sát thương lính địch (hấp thụ vào Khiên trước nếu có, giới hạn 5% MaxHP cho SuperTitan)
             for &(u_idx, d) in &hit_units {
                 if u_idx < engine.units.len() {
                     let u = &mut engine.units[u_idx];
+                    let was_alive = u.hp > 0.0;
                     let falloff = if is_aoe {
                         (1.0 - (d / aoe_range) * 0.35).max(0.65)
                     } else {
@@ -245,7 +587,12 @@ pub fn update_projectiles(engine: &mut GameEngine, dt: f32) {
                         p.damage_type,
                         &u.resistances,
                     );
-                    apply_damage_to_unit(u, taken);
+                    let actual_taken = apply_damage_to_unit_with_cap(u, taken, super_titan_cap);
+                    if was_alive && u.hp <= 0.0 {
+                        if let Some(sid) = p.shooter_id {
+                            kill_events.push((sid, p.team));
+                        }
+                    }
 
                     if has_corrosive[p_team_idx] {
                         u.resistances.physical = (u.resistances.physical - 0.04).max(0.0);
@@ -257,7 +604,7 @@ pub fn update_projectiles(engine: &mut GameEngine, dt: f32) {
                     if !engine.is_headless {
                         new_texts.push(FloatingText {
                             id: 0,
-                            text: format!("-{:.0}", taken),
+                            text: format!("-{:.0}", actual_taken),
                             x: u.x,
                             y: u.y - 12.0,
                             color: p.damage_type.color_code().to_string(),
@@ -272,16 +619,20 @@ pub fn update_projectiles(engine: &mut GameEngine, dt: f32) {
                 }
             }
 
-            // Sát thương công trình địch (áp dụng building_damage_mult, ví dụ AcidBaneling x2)
+            // Sát thương công trình địch (áp dụng building_damage_mult, ví dụ AcidBaneling x2, hấp thụ khiên nếu có)
             for &(b_idx, _d) in &hit_buildings {
                 if b_idx < engine.buildings.len() {
                     let b = &mut engine.buildings[b_idx];
+                    let was_alive = b.hp > 0.0;
                     let b_rad = b.width.max(b.height) * 0.5;
                     let raw_dmg = p.damage * p.building_damage_mult;
                     let taken = calculate_effective_damage(raw_dmg, p.damage_type, &b.resistances);
-                    b.hp -= taken;
-                    b.under_attack_timer = crate::config::BUILDING_UNDER_ATTACK_DURATION;
-                    b.hit_flash_timer = 0.08;
+                    apply_damage_to_building(b, taken);
+                    if was_alive && b.hp <= 0.0 {
+                        if let Some(sid) = p.shooter_id {
+                            kill_events.push((sid, p.team));
+                        }
+                    }
 
                     if !engine.is_headless {
                         new_texts.push(FloatingText {
@@ -344,6 +695,11 @@ pub fn update_projectiles(engine: &mut GameEngine, dt: f32) {
     engine.projectiles.retain(|p| p.lifetime > 0.0);
     crate::simulation::cleanup_dead_units(engine);
     crate::simulation::cleanup_dead_buildings(engine);
+
+    for (killer_id, _team) in kill_events.drain(..) {
+        handle_magic_kill_triggers(engine, killer_id);
+    }
+    engine.scratchpad.unit_kill_events = kill_events;
 }
 
 pub fn update_floating_texts(engine: &mut GameEngine, dt: f32) {

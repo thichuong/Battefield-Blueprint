@@ -1,7 +1,7 @@
 /* @ts-self-types="./rust_engine.d.ts" */
 
 /**
- * @enum {0 | 1 | 2 | 3 | 4 | 5}
+ * @enum {0 | 1 | 2 | 3 | 4 | 5 | 6 | 7}
  */
 export const BuildingType = Object.freeze({
     CommandCenter: 0, "0": "CommandCenter",
@@ -10,6 +10,8 @@ export const BuildingType = Object.freeze({
     Barracks: 3, "3": "Barracks",
     TurretTower: 4, "4": "TurretTower",
     EnergyConverter: 5, "5": "EnergyConverter",
+    Warship: 6, "6": "Warship",
+    LaserArtillery: 7, "7": "LaserArtillery",
 });
 
 /**
@@ -49,7 +51,7 @@ export const Team = Object.freeze({
 });
 
 /**
- * @enum {0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}
+ * @enum {0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12}
  */
 export const UnitType = Object.freeze({
     Engineer: 0, "0": "Engineer",
@@ -62,6 +64,9 @@ export const UnitType = Object.freeze({
     VoidWarlock: 7, "7": "VoidWarlock",
     BehemothTitan: 8, "8": "BehemothTitan",
     AcidBaneling: 9, "9": "AcidBaneling",
+    ForbiddenWarlock: 10, "10": "ForbiddenWarlock",
+    SuperTitan: 11, "11": "SuperTitan",
+    BroodQueen: 12, "12": "BroodQueen",
 });
 
 /**
@@ -2172,7 +2177,7 @@ function __wbg_get_imports() {
             arg0.writeTexture(arg1, arg2, arg3, arg4);
         }, arguments); },
         __wbindgen_cast_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 2115, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 2118, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h9ab8d67cabe58c97);
             return ret;
         },

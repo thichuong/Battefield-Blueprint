@@ -1,6 +1,7 @@
 use super::constants::VOID_WARLOCK_DEFAULT_MAX_HP_DPS;
 use super::types::{
-    BuildingStatsConfig, EconomyConfig, GameConfig, RenderConfig, TechItemConfig, UnitStatsConfig,
+    BuildingStatsConfig, EconomyConfig, GameConfig, RenderConfig, SpecializationConfig,
+    TechItemConfig, UnitStatsConfig,
 };
 use crate::components::{DamageType, Resistances};
 use std::collections::HashMap;
@@ -278,6 +279,89 @@ impl Default for GameConfig {
             },
         );
 
+        units.insert(
+            "ForbiddenWarlock".to_string(),
+            UnitStatsConfig {
+                name: "ARCHMAGE // FORBIDDEN WARLOCK".to_string(),
+                short_name: "FORBIDDEN".to_string(),
+                description:
+                    "Tiến hóa từ Warlock. Niệm 2s gọi Cấm Chú nổ 50% MaxHP + đốt 10%/s trong 5s."
+                        .to_string(),
+                hp: 240.0,
+                speed: 105.0,
+                attack_range: 210.0,
+                attack_damage: 0.0,
+                attack_cooldown: 3.0,
+                damage_type: DamageType::Arcane,
+                aoe_radius: 125.0,
+                resistances: Resistances {
+                    physical: 0.20,
+                    energy: 0.35,
+                    explosive: 0.25,
+                    arcane: 0.65,
+                },
+                cost_minerals: 320.0,
+                cost_energy: 220.0,
+                training_time: 24.0,
+                percent_max_hp_dps: 0.10,
+            },
+        );
+
+        units.insert(
+            "SuperTitan".to_string(),
+            UnitStatsConfig {
+                name: "APEX // SUPER TITAN".to_string(),
+                short_name: "SUPERTITAN".to_string(),
+                description:
+                    "Cự thú tối thượng. Mỗi đòn nhận tối đa 5% MaxHP, dậm chấn động khi đi & đánh."
+                        .to_string(),
+                hp: 1400.0,
+                speed: 65.0,
+                attack_range: 65.0,
+                attack_damage: 75.0,
+                attack_cooldown: 1.3,
+                damage_type: DamageType::Physical,
+                aoe_radius: 55.0,
+                resistances: Resistances {
+                    physical: 0.60,
+                    energy: 0.35,
+                    explosive: 0.35,
+                    arcane: 0.25,
+                },
+                cost_minerals: 450.0,
+                cost_energy: 200.0,
+                training_time: 28.0,
+                percent_max_hp_dps: 0.0,
+            },
+        );
+
+        units.insert(
+            "BroodQueen".to_string(),
+            UnitStatsConfig {
+                name: "SWARM // BROOD QUEEN".to_string(),
+                short_name: "QUEEN".to_string(),
+                description: "Không có chỉ số tấn công. Liên tục đẻ ra AcidBaneling miễn phí."
+                    .to_string(),
+                hp: 420.0,
+                speed: 85.0,
+                attack_range: 0.0,
+                attack_damage: 0.0,
+                attack_cooldown: 6.0,
+                damage_type: DamageType::Explosive,
+                aoe_radius: 0.0,
+                resistances: Resistances {
+                    physical: 0.25,
+                    energy: 0.20,
+                    explosive: 0.30,
+                    arcane: 0.30,
+                },
+                cost_minerals: 280.0,
+                cost_energy: 180.0,
+                training_time: 18.0,
+                percent_max_hp_dps: 0.0,
+            },
+        );
+
         // 2. BUILDINGS
         buildings.insert(
             "CommandCenter".to_string(),
@@ -305,6 +389,12 @@ impl Default for GameConfig {
                 turret_damage_type: DamageType::Physical,
                 turret_projectile_speed: 900.0,
                 territory_radius: super::constants::TERRITORY_RADIUS_COMMAND_CENTER,
+                speed: 0.0,
+                max_shield: 0.0,
+                shield_recharge_interval: 0.0,
+                turret_aoe_radius: 0.0,
+                auto_spawn_interval: 0.0,
+                auto_spawn_units: Vec::new(),
             },
         );
 
@@ -334,6 +424,12 @@ impl Default for GameConfig {
                 turret_damage_type: DamageType::Physical,
                 turret_projectile_speed: 900.0,
                 territory_radius: super::constants::TERRITORY_RADIUS_STANDARD,
+                speed: 0.0,
+                max_shield: 0.0,
+                shield_recharge_interval: 0.0,
+                turret_aoe_radius: 0.0,
+                auto_spawn_interval: 0.0,
+                auto_spawn_units: Vec::new(),
             },
         );
 
@@ -363,6 +459,12 @@ impl Default for GameConfig {
                 turret_damage_type: DamageType::Physical,
                 turret_projectile_speed: 900.0,
                 territory_radius: super::constants::TERRITORY_RADIUS_STANDARD,
+                speed: 0.0,
+                max_shield: 0.0,
+                shield_recharge_interval: 0.0,
+                turret_aoe_radius: 0.0,
+                auto_spawn_interval: 0.0,
+                auto_spawn_units: Vec::new(),
             },
         );
 
@@ -392,6 +494,12 @@ impl Default for GameConfig {
                 turret_damage_type: DamageType::Physical,
                 turret_projectile_speed: 900.0,
                 territory_radius: super::constants::TERRITORY_RADIUS_STANDARD,
+                speed: 0.0,
+                max_shield: 0.0,
+                shield_recharge_interval: 0.0,
+                turret_aoe_radius: 0.0,
+                auto_spawn_interval: 0.0,
+                auto_spawn_units: Vec::new(),
             },
         );
 
@@ -421,6 +529,12 @@ impl Default for GameConfig {
                 turret_damage_type: DamageType::Energy,
                 turret_projectile_speed: 900.0,
                 territory_radius: super::constants::TERRITORY_RADIUS_STANDARD,
+                speed: 0.0,
+                max_shield: 0.0,
+                shield_recharge_interval: 0.0,
+                turret_aoe_radius: 0.0,
+                auto_spawn_interval: 0.0,
+                auto_spawn_units: Vec::new(),
             },
         );
 
@@ -450,6 +564,88 @@ impl Default for GameConfig {
                 turret_damage_type: DamageType::Physical,
                 turret_projectile_speed: 900.0,
                 territory_radius: super::constants::TERRITORY_RADIUS_STANDARD,
+                speed: 0.0,
+                max_shield: 0.0,
+                shield_recharge_interval: 0.0,
+                turret_aoe_radius: 0.0,
+                auto_spawn_interval: 0.0,
+                auto_spawn_units: Vec::new(),
+            },
+        );
+
+        let spec_defaults = SpecializationConfig::default();
+
+        buildings.insert(
+            "Warship".to_string(),
+            BuildingStatsConfig {
+                name: "ORBITAL // WARSHIP".to_string(),
+                short_name: "WARSHIP".to_string(),
+                description:
+                    "Chiến hạm di động bắn Rocket & tự sản xuất đội quân Khoa học miễn phí."
+                        .to_string(),
+                hp: 2400.0,
+                cost_minerals: 500.0,
+                cost_energy: 350.0,
+                width: 100.0,
+                height: 70.0,
+                build_time: 25.0,
+                resistances: Resistances {
+                    physical: 0.55,
+                    energy: 0.45,
+                    explosive: 0.35,
+                    arcane: 0.25,
+                },
+                supply_bonus: 0,
+                energy_per_sec: 0.0,
+                turret_range: 280.0,
+                turret_damage: 65.0,
+                turret_cooldown: 1.4,
+                turret_damage_type: DamageType::Explosive,
+                turret_projectile_speed: 750.0,
+                territory_radius: 0.0,
+                speed: 60.0,
+                max_shield: 0.0,
+                shield_recharge_interval: 0.0,
+                turret_aoe_radius: 55.0,
+                auto_spawn_interval: spec_defaults.warship_spawn_interval,
+                auto_spawn_units: spec_defaults.warship_spawn_units.clone(),
+            },
+        );
+
+        buildings.insert(
+            "LaserArtillery".to_string(),
+            BuildingStatsConfig {
+                name: "PRISM // LASER ARTILLERY".to_string(),
+                short_name: "LASER TANK".to_string(),
+                description:
+                    "Xe pháo laser di động tích stack sát thương theo thời gian & có khiên năng lượng."
+                        .to_string(),
+                hp: 1100.0,
+                cost_minerals: 320.0,
+                cost_energy: 220.0,
+                width: 70.0,
+                height: 55.0,
+                build_time: 18.0,
+                resistances: Resistances {
+                    physical: 0.40,
+                    energy: 0.50,
+                    explosive: 0.25,
+                    arcane: 0.20,
+                },
+                supply_bonus: 0,
+                energy_per_sec: 0.0,
+                turret_range: 260.0,
+                turret_damage: 1.0,
+                turret_cooldown: 0.2,
+                turret_damage_type: DamageType::Energy,
+                turret_projectile_speed: 2400.0,
+                territory_radius: 0.0,
+                speed: 80.0,
+                max_shield: 300.0,
+                shield_recharge_interval: 5.0,
+                turret_aoe_radius: 0.0,
+                auto_spawn_interval: 0.0,
+                auto_spawn_units: Vec::new(),
             },
         );
 
@@ -645,12 +841,160 @@ impl Default for GameConfig {
             },
         );
 
+        // === CÔNG NGHỆ MỞ RỘNG SAU CHUYÊN HÓA (EXTENDED SPECIALIZATION TECHS) ===
+        // Khoa học (Science)
+        techs.insert(
+            "warship_rapid_deploy".to_string(),
+            TechItemConfig {
+                name: "Warship Rapid Deploy".to_string(),
+                branch: "science".to_string(),
+                cost_minerals: 350.0,
+                cost_energy: 300.0,
+                research_time: 22.0,
+            },
+        );
+        techs.insert(
+            "warship_heavy_ordnance".to_string(),
+            TechItemConfig {
+                name: "Warship Heavy Ordnance".to_string(),
+                branch: "science".to_string(),
+                cost_minerals: 400.0,
+                cost_energy: 350.0,
+                research_time: 24.0,
+            },
+        );
+        techs.insert(
+            "warship_reinforced_hull".to_string(),
+            TechItemConfig {
+                name: "Warship Reinforced Hull".to_string(),
+                branch: "science".to_string(),
+                cost_minerals: 380.0,
+                cost_energy: 320.0,
+                research_time: 22.0,
+            },
+        );
+
+        // Ma thuật (Magic)
+        techs.insert(
+            "forbidden_awakening".to_string(),
+            TechItemConfig {
+                name: "Forbidden Awakening".to_string(),
+                branch: "magic".to_string(),
+                cost_minerals: 340.0,
+                cost_energy: 300.0,
+                research_time: 20.0,
+            },
+        );
+        techs.insert(
+            "forbidden_vitality".to_string(),
+            TechItemConfig {
+                name: "Forbidden Vitality".to_string(),
+                branch: "magic".to_string(),
+                cost_minerals: 360.0,
+                cost_energy: 320.0,
+                research_time: 22.0,
+            },
+        );
+        techs.insert(
+            "forbidden_quick_chant".to_string(),
+            TechItemConfig {
+                name: "Forbidden Quick Chant".to_string(),
+                branch: "magic".to_string(),
+                cost_minerals: 400.0,
+                cost_energy: 360.0,
+                research_time: 24.0,
+            },
+        );
+        techs.insert(
+            "swordmaster_enlightenment".to_string(),
+            TechItemConfig {
+                name: "Swordmaster Enlightenment".to_string(),
+                branch: "magic".to_string(),
+                cost_minerals: 350.0,
+                cost_energy: 310.0,
+                research_time: 20.0,
+            },
+        );
+        techs.insert(
+            "swordmaster_immortal_body".to_string(),
+            TechItemConfig {
+                name: "Swordmaster Immortal Body".to_string(),
+                branch: "magic".to_string(),
+                cost_minerals: 380.0,
+                cost_energy: 340.0,
+                research_time: 24.0,
+            },
+        );
+
+        // Quái vật (Monster)
+        techs.insert(
+            "apex_mutation_boost".to_string(),
+            TechItemConfig {
+                name: "Apex Mutation Boost".to_string(),
+                branch: "monster".to_string(),
+                cost_minerals: 360.0,
+                cost_energy: 300.0,
+                research_time: 20.0,
+            },
+        );
+        techs.insert(
+            "super_titan_colossus".to_string(),
+            TechItemConfig {
+                name: "Super Titan Colossus".to_string(),
+                branch: "monster".to_string(),
+                cost_minerals: 420.0,
+                cost_energy: 350.0,
+                research_time: 25.0,
+            },
+        );
+        techs.insert(
+            "super_titan_earthshaker".to_string(),
+            TechItemConfig {
+                name: "Super Titan Earthshaker".to_string(),
+                branch: "monster".to_string(),
+                cost_minerals: 400.0,
+                cost_energy: 340.0,
+                research_time: 24.0,
+            },
+        );
+        techs.insert(
+            "queen_rapid_spawning".to_string(),
+            TechItemConfig {
+                name: "Queen Rapid Spawning".to_string(),
+                branch: "monster".to_string(),
+                cost_minerals: 320.0,
+                cost_energy: 280.0,
+                research_time: 20.0,
+            },
+        );
+        techs.insert(
+            "queen_carapace".to_string(),
+            TechItemConfig {
+                name: "Queen Carapace".to_string(),
+                branch: "monster".to_string(),
+                cost_minerals: 340.0,
+                cost_energy: 290.0,
+                research_time: 22.0,
+            },
+        );
+        techs.insert(
+            "titan_swift_stride".to_string(),
+            TechItemConfig {
+                name: "Titan Swift Stride".to_string(),
+                branch: "monster".to_string(),
+                cost_minerals: 350.0,
+                cost_energy: 300.0,
+                research_time: 20.0,
+            },
+        );
+
         Self {
             units,
             buildings,
             economy: EconomyConfig::default(),
             techs,
             render: RenderConfig::default(),
+            specialization: spec_defaults,
         }
     }
 }

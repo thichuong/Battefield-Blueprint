@@ -13,17 +13,15 @@ set -e
 #
 # Lịch trình huấn luyện:
 #   - Mỗi kịch bản (1v1, 2v2, 3v3, 4v4, 2v2v2, FFA8):
-#     + Vòng 1 (7 ván đầu): Luyện với đủ 7 thể loại Auto có sẵn.
-#     + Từ ván 8 trở đi: Ngắt Auto, chuyển hẳn sang Bot vs Bot tự đối kháng (Self-Play).
+#     + 100% Bot vs Bot tự đối kháng (Self-Play + Champion Pool).
 #
 # Cú pháp sử dụng:
-#   ./train_bot.sh [EPISODES] [DT] [MAX_TIME] [THREADS] [RESUME] [DRIVE_BACKUP_DIR]
+#   ./train_bot.sh [EPISODES] [DT] [MAX_TIME] [THREADS] [RESUME]
 #
 # Ví dụ:
 #   ./train_bot.sh                          # Mặc định (128 ván, dt=0.25s, max_time=1800s, max threads/4, resume)
 #   ./train_bot.sh 128 0.25 1800 null       # Dùng threads mặc định (max threads/4)
 #   ./train_bot.sh 128 0.25 1800 null false # Huấn luyện từ đầu (không nạp kết quả cũ)
-#   ./train_bot.sh 128 0.25 1800 null true /content/drive/MyDrive/BattlefieldBlueprint # Tự động sao lưu sang Google Drive
 # ==============================================================================
 
 TOTAL_CORES=$(nproc 2>/dev/null || echo 8)
@@ -72,11 +70,8 @@ echo "   - Đa luồng mô phỏng:    $THREADS parallel CPU worker threads (T�
 echo "   - Số ván (Episodes):    $EPISODES ván"
 echo "   - Tốc độ tua nhanh (dt): ${DT}s / step"
 echo "   - Max Game Time:        ${MAX_TIME}s (30 phút game)"
-echo "   - Quy luật Auto:        1 vòng đầu (7 ván) đủ 7 Archetypes -> Bot vs Bot tự đối kháng"
+echo "   - Hình thức đấu:        100% Bot vs Bot tự đối kháng (Self-Play)"
 echo "   - Chế độ tiếp tục:      $MODE_DESC"
-if [ -n "$DRIVE_DIR" ]; then
-    echo "   - Google Drive Sync:    $DRIVE_DIR (Tự động sao lưu sau mỗi kịch bản)"
-fi
 echo "   - Model duy nhất:       assets/rl_model.json"
 echo "============================================================"
 
@@ -91,7 +86,4 @@ echo ""
 echo "✅ Huấn luyện hoàn tất! Model AI duy nhất 170k tham số đã được cập nhật:"
 echo "   - assets/rl_model.json"
 echo "   - rust-engine/assets/rl_model.json"
-if [ -n "$DRIVE_DIR" ]; then
-    echo "   - $DRIVE_DIR/rl_model.json (Đã đồng bộ lên Google Drive)"
-fi
 echo "============================================================"

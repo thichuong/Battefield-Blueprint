@@ -29,6 +29,12 @@ fn default_territory_radius() -> f32 {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SpawnUnitEntry {
+    pub unit_type: String,
+    pub count: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct BuildingStatsConfig {
     pub name: String,
     #[serde(default)]
@@ -52,6 +58,18 @@ pub struct BuildingStatsConfig {
     pub turret_projectile_speed: f32,
     #[serde(default = "default_territory_radius")]
     pub territory_radius: f32,
+    #[serde(default)]
+    pub speed: f32,
+    #[serde(default)]
+    pub max_shield: f32,
+    #[serde(default)]
+    pub shield_recharge_interval: f32,
+    #[serde(default)]
+    pub turret_aoe_radius: f32,
+    #[serde(default)]
+    pub auto_spawn_interval: f32,
+    #[serde(default)]
+    pub auto_spawn_units: Vec<SpawnUnitEntry>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -178,6 +196,66 @@ impl Default for RenderConfig {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SpecializationConfig {
+    pub warship_spawn_interval: f32,
+    pub warship_spawn_units: Vec<SpawnUnitEntry>,
+    pub forbidden_warlock_evolve_chance: f32,
+    pub forbidden_spell_cast_time: f32,
+    pub forbidden_spell_instant_pct: f32,
+    pub forbidden_spell_dot_pct: f32,
+    pub forbidden_spell_duration: f32,
+    pub forbidden_spell_radius: f32,
+    pub swordmaster_breakthrough_chance: f32,
+    pub swordmaster_damage_bonus_per_realm: [f32; 4],
+    pub swordmaster_regen_per_realm: [u32; 4],
+    pub swordmaster_max_swords_per_realm: [u32; 4],
+    pub super_titan_spawn_chance: f32,
+    pub super_titan_max_damage_pct: f32,
+    pub super_titan_tremor_interval: f32,
+    pub super_titan_tremor_radius: f32,
+    pub super_titan_tremor_damage: f32,
+    pub brood_queen_spawn_interval: f32,
+}
+
+impl Default for SpecializationConfig {
+    fn default() -> Self {
+        Self {
+            warship_spawn_interval: 25.0,
+            warship_spawn_units: vec![
+                SpawnUnitEntry {
+                    unit_type: "Vanguard".to_string(),
+                    count: 2,
+                },
+                SpawnUnitEntry {
+                    unit_type: "LaserMarksman".to_string(),
+                    count: 2,
+                },
+                SpawnUnitEntry {
+                    unit_type: "DarkRocketeer".to_string(),
+                    count: 2,
+                },
+            ],
+            forbidden_warlock_evolve_chance: 0.30,
+            forbidden_spell_cast_time: 2.0,
+            forbidden_spell_instant_pct: 0.50,
+            forbidden_spell_dot_pct: 0.10,
+            forbidden_spell_duration: 5.0,
+            forbidden_spell_radius: 125.0,
+            swordmaster_breakthrough_chance: 0.25,
+            swordmaster_damage_bonus_per_realm: [0.0, 0.10, 0.20, 0.30],
+            swordmaster_regen_per_realm: [1, 2, 3, 4],
+            swordmaster_max_swords_per_realm: [7, 8, 9, 10],
+            super_titan_spawn_chance: 0.25,
+            super_titan_max_damage_pct: 0.05,
+            super_titan_tremor_interval: 0.6,
+            super_titan_tremor_radius: 80.0,
+            super_titan_tremor_damage: 25.0,
+            brood_queen_spawn_interval: 6.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct GameConfig {
     pub units: HashMap<String, UnitStatsConfig>,
     pub buildings: HashMap<String, BuildingStatsConfig>,
@@ -185,4 +263,6 @@ pub struct GameConfig {
     pub techs: HashMap<String, TechItemConfig>,
     #[serde(default)]
     pub render: RenderConfig,
+    #[serde(default)]
+    pub specialization: SpecializationConfig,
 }

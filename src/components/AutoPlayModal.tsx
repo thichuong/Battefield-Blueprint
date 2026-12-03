@@ -43,6 +43,7 @@ const ALL_UNIT_TYPES = [
   { id: 'VoidWarlock', name: 'VoidWarlock (Vu sư)', requiresTech: 'void_cataclysm' },
   { id: 'BehemothTitan', name: 'BehemothTitan (Titan)', requiresTech: 'behemoth_mutation' },
   { id: 'AcidBaneling', name: 'AcidBaneling (Bọ nổ)', requiresTech: 'acid_banelings' },
+  { id: 'BroodQueen', name: 'BroodQueen (Bọ nữ hoàng)', requiresTech: null },
 ];
 
 export const AutoPlayModal: React.FC<AutoPlayModalProps> = ({
@@ -740,6 +741,8 @@ export const AutoPlayModal: React.FC<AutoPlayModalProps> = ({
                                     <option value="Barracks">Barracks</option>
                                     <option value="EnergyConverter">EnergyConverter</option>
                                     <option value="SupplyDepot">SupplyDepot</option>
+                                    <option value="Warship">Warship (Chiến hạm)</option>
+                                    <option value="LaserArtillery">LaserArtillery (Xe pháo laser)</option>
                                   </select>
                                   <span>&lt;</span>
                                   <input
@@ -992,6 +995,8 @@ export const AutoPlayModal: React.FC<AutoPlayModalProps> = ({
                               <option value="Barracks">Barracks (Trại lính)</option>
                               <option value="EnergyConverter">EnergyConverter (Đổi khoáng)</option>
                               <option value="CommandCenter">Nhà Chính (CommandCenter)</option>
+                              <option value="Warship">Warship (Chiến hạm)</option>
+                              <option value="LaserArtillery">LaserArtillery (Xe pháo laser)</option>
                             </select>
                             <span>SL:</span>
                             <input
