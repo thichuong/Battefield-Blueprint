@@ -250,7 +250,7 @@ impl Default for SpecializationConfig {
             super_titan_tremor_interval: 0.6,
             super_titan_tremor_radius: 80.0,
             super_titan_tremor_damage: 25.0,
-            brood_queen_spawn_interval: 6.0,
+            brood_queen_spawn_interval: 12.0,
         }
     }
 }

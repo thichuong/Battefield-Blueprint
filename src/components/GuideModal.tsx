@@ -305,7 +305,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
       speed: 85,
       range: 0,
       dmg: 0,
-      cd: 6.0,
+      cd: 12.0,
       dmgType: 'Explosive',
       aoe: 0,
       minerals: 280,
@@ -313,7 +313,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
       time: 18,
       res: { physical: 0.25, energy: 0.2, explosive: 0.3, arcane: 0.3 },
       reqTech: 'Hướng Chuyên Hóa: Quái Vật (Full 19/19 Tech)',
-      special: 'Không tấn công trực tiếp, liên tục đẻ AcidBaneling miễn phí bỏ qua giới hạn Supply.',
+      special: 'Không tấn công trực tiếp, định kỳ (12s) đẻ AcidBaneling miễn phí trong giới hạn Supply.',
     },
   ];
 
@@ -411,7 +411,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
     {
       id: 'Warship',
       fallbackName: 'ORBITAL // WARSHIP',
-      fallbackDesc: 'Chiến hạm (hướng Khoa Học): công trình di chuyển được do Kỹ sư xây (territory_radius = 0). Tự đẻ 2 Vanguard + 2 LaserMarksman + 2 DarkRocketeer định kỳ không tốn tài nguyên.',
+      fallbackDesc: 'Chiến hạm (hướng Khoa Học): công trình di chuyển được do Kỹ sư xây (territory_radius = 0). Tự đẻ 2 Vanguard + 2 LaserMarksman + 2 DarkRocketeer định kỳ không tốn tài nguyên (trong giới hạn Supply).',
       hp: 2400,
       minerals: 500,
       energy: 350,

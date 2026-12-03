@@ -761,7 +761,13 @@ pub fn render_selection_info_panel(
                     u.attack_damage
                 )
             } else if u.unit_type == UnitType::BroodQueen {
-                let rem = (engine.config.specialization.brood_queen_spawn_interval - u.spawn_timer).max(0.0);
+                let base_interval = engine.config.specialization.brood_queen_spawn_interval.max(1.0);
+                let eff_interval = if engine.player_tech.queen_rapid_spawning {
+                    (base_interval * 0.65).max(1.0)
+                } else {
+                    base_interval
+                };
+                let rem = (eff_interval - u.spawn_timer).max(0.0);
                 format!(
                     "🥚 ĐẺ ACID BANELING SAU: {:.1}s   🏃 SPD: {:.0}",
                     rem, u.speed

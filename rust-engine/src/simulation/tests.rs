@@ -1603,8 +1603,8 @@ fn test_warship_movable_rocket_and_free_science_squad_spawn() {
     ));
     engine.player_eco.minerals = 0.0;
     engine.player_eco.energy = 0.0;
-    engine.player_eco.supply = 200;
-    engine.player_eco.max_supply = 10; // Vượt trần supply vẫn tự đẻ quân
+    engine.player_eco.supply = 0;
+    engine.player_eco.max_supply = 10;
 
     let mut warship = engine.config.create_building(
         1,
@@ -1618,7 +1618,7 @@ fn test_warship_movable_rocket_and_free_science_squad_spawn() {
     warship.spawn_timer = engine.config.specialization.warship_spawn_interval - 0.05;
     engine.buildings.push(warship);
 
-    // Chạy 0.2s để Warship di chuyển và kích hoạt chu kỳ đẻ quân
+    // Chạy 0.2s để Warship di chuyển và kích hoạt chu kỳ đẻ quân (6/10 supply)
     update_buildings(&mut engine, 0.2);
 
     assert!(engine.buildings[0].x > 600.0, "Warship phải di chuyển được");
@@ -1647,6 +1647,27 @@ fn test_warship_movable_rocket_and_free_science_squad_spawn() {
     assert_eq!(vanguards, 2);
     assert_eq!(lasers, 2);
     assert_eq!(rockets, 2);
+    assert_eq!(engine.units.len(), 6);
+
+    // Đẩy giới hạn supply về bằng số quân hiện tại (6/6) -> chu kỳ kế tiếp không được vượt supply
+    engine.player_eco.max_supply = 6;
+    engine.player_eco.supply = 6;
+    engine.buildings[0].spawn_timer = engine.config.specialization.warship_spawn_interval - 0.05;
+    update_buildings(&mut engine, 0.2);
+    assert_eq!(
+        engine.units.len(),
+        6,
+        "Warship không được phép sinh thêm lính vượt quá giới hạn Supply"
+    );
+
+    // Cho phép hở 2 chỗ trống (6/8) -> chỉ được sinh thêm tối đa 2 lính
+    engine.player_eco.max_supply = 8;
+    update_buildings(&mut engine, 0.2);
+    assert_eq!(
+        engine.units.len(),
+        8,
+        "Warship chỉ được sinh vừa đủ tới giới hạn Supply tối đa"
+    );
 }
 
 #[test]
@@ -1919,8 +1940,12 @@ fn test_brood_queen_barracks_train_no_attack_spawns_baneling() {
         UnitType::BroodQueen
     ));
 
-    engine.player_eco.supply = 200;
-    engine.player_eco.max_supply = 10;
+    assert!(
+        engine.config.specialization.brood_queen_spawn_interval >= 10.0,
+        "Tốc độ sản xuất bọ của BroodQueen phải được giảm (interval >= 10s)"
+    );
+    engine.player_eco.supply = 1;
+    engine.player_eco.max_supply = 2;
 
     let mut queen = engine
         .config
@@ -1937,7 +1962,20 @@ fn test_brood_queen_barracks_train_no_attack_spawns_baneling() {
             .filter(|u| u.unit_type == UnitType::AcidBaneling)
             .count(),
         1,
-        "BroodQueen phải đẻ AcidBaneling bỏ qua giới hạn Supply"
+        "BroodQueen đẻ AcidBaneling khi còn chỗ trống trong giới hạn Supply"
+    );
+
+    // Đã chạm giới hạn Supply (2/2) -> chu kỳ tiếp theo không được đẻ vượt quá max_supply
+    engine.units[0].spawn_timer = engine.config.specialization.brood_queen_spawn_interval - 0.05;
+    update_units(&mut engine, 0.1);
+    assert_eq!(
+        engine
+            .units
+            .iter()
+            .filter(|u| u.unit_type == UnitType::AcidBaneling)
+            .count(),
+        1,
+        "BroodQueen không được phép đẻ AcidBaneling vượt quá giới hạn Supply"
     );
 }
 

@@ -36,6 +36,17 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
         std::array::from_fn(|i| engine.team_tech(Team::from_index(i)).super_titan_earthshaker);
     let has_queen_rapid: [bool; 8] =
         std::array::from_fn(|i| engine.team_tech(Team::from_index(i)).queen_rapid_spawning);
+    let team_max_supply: [u32; 8] =
+        std::array::from_fn(|i| engine.team_eco(Team::from_index(i)).max_supply);
+    let mut team_supply: [u32; 8] =
+        std::array::from_fn(|i| engine.team_eco(Team::from_index(i)).supply);
+    let mut actual_counts = [0u32; 8];
+    for u in &engine.units {
+        actual_counts[u.team.index() % 8] += 1;
+    }
+    for i in 0..8 {
+        team_supply[i] = team_supply[i].max(actual_counts[i]);
+    }
     let warlock_cfg_dps = engine
         .config
         .get_unit(UnitType::VoidWarlock)
@@ -246,7 +257,7 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
             }
         }
 
-        // BroodQueen: liên tục đẻ AcidBaneling miễn phí mỗi spawn_interval (mặc định 6s)
+        // BroodQueen: liên tục đẻ AcidBaneling miễn phí mỗi spawn_interval (mặc định 12s, giới hạn bởi Supply)
         if unit.unit_type == UnitType::BroodQueen {
             unit.spawn_timer += dt;
             let mut interval = spec_cfg.brood_queen_spawn_interval.max(1.0);
@@ -254,24 +265,30 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                 interval = (interval * 0.65).max(1.0);
             }
             if unit.spawn_timer >= interval {
-                unit.spawn_timer -= interval;
-                let nearest_enemy_cc = cc_targets
-                    .iter()
-                    .filter(|(t, _, _)| factions[t.index() % 8] != my_faction)
-                    .min_by(|a, b| {
-                        let da = (a.1 - unit.x).powi(2) + (a.2 - unit.y).powi(2);
-                        let db = (b.1 - unit.x).powi(2) + (b.2 - unit.y).powi(2);
-                        da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-                    });
-                let (rx, ry) = if let Some((_, ex, ey)) = nearest_enemy_cc {
-                    (*ex, *ey)
+                if team_supply[u_team_idx] < team_max_supply[u_team_idx] {
+                    team_supply[u_team_idx] += 1;
+                    unit.spawn_timer -= interval;
+                    let nearest_enemy_cc = cc_targets
+                        .iter()
+                        .filter(|(t, _, _)| factions[t.index() % 8] != my_faction)
+                        .min_by(|a, b| {
+                            let da = (a.1 - unit.x).powi(2) + (a.2 - unit.y).powi(2);
+                            let db = (b.1 - unit.x).powi(2) + (b.2 - unit.y).powi(2);
+                            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                        });
+                    let (rx, ry) = if let Some((_, ex, ey)) = nearest_enemy_cc {
+                        (*ex, *ey)
+                    } else {
+                        (MAP_WIDTH * 0.5, MAP_HEIGHT * 0.5)
+                    };
+                    let off_x = if unit.facing_right { 18.0 } else { -18.0 };
+                    let sx = (unit.x + off_x).clamp(60.0, MAP_WIDTH - 60.0);
+                    let sy = (unit.y + 10.0).clamp(60.0, MAP_HEIGHT - 60.0);
+                    queen_spawns.push((unit.team, UnitType::AcidBaneling, sx, sy, rx, ry));
                 } else {
-                    (MAP_WIDTH * 0.5, MAP_HEIGHT * 0.5)
-                };
-                let off_x = if unit.facing_right { 18.0 } else { -18.0 };
-                let sx = (unit.x + off_x).clamp(60.0, MAP_WIDTH - 60.0);
-                let sy = (unit.y + 10.0).clamp(60.0, MAP_HEIGHT - 60.0);
-                queen_spawns.push((unit.team, UnitType::AcidBaneling, sx, sy, rx, ry));
+                    // Đã đạt giới hạn Supply -> giữ timer ở ngưỡng sẵn sàng, không vượt quá giới hạn
+                    unit.spawn_timer = interval;
+                }
             }
         }
 
@@ -1012,6 +1029,7 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
         let team_tech = engine.team_tech(team).clone();
         crate::simulation::buildings::apply_tech_bonuses_to_unit(&mut unit, &team_tech);
         engine.units.push(unit);
+        engine.team_eco_mut(team).supply += 1;
     }
 
     for (team, ax, ay, rad, flat, pct, dmg_type, kid) in pending_aoe_bursts.drain(..) {

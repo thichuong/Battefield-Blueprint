@@ -248,6 +248,17 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
     new_turret_projectiles.clear();
     let team_techs: [TechTreeState; 8] =
         std::array::from_fn(|i| engine.team_tech(Team::from_index(i)).clone());
+    let team_max_supply: [u32; 8] =
+        std::array::from_fn(|i| engine.team_eco(Team::from_index(i)).max_supply);
+    let mut team_supply: [u32; 8] =
+        std::array::from_fn(|i| engine.team_eco(Team::from_index(i)).supply);
+    let mut actual_counts = [0u32; 8];
+    for u in &engine.units {
+        actual_counts[u.team.index() % 8] += 1;
+    }
+    for i in 0..8 {
+        team_supply[i] = team_supply[i].max(actual_counts[i]);
+    }
 
     let worker_build_range_sq =
         crate::config::WORKER_BUILD_RANGE * crate::config::WORKER_BUILD_RANGE;
@@ -494,7 +505,8 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                 }
             }
 
-            // Chiến hạm tự sản xuất binh lính Khoa học định kỳ, miễn phí tài nguyên & bỏ qua Supply
+            let b_team_idx = b.team.index() % 8;
+            // Chiến hạm tự sản xuất binh lính Khoa học định kỳ, miễn phí tài nguyên (giới hạn bởi Supply)
             let base_auto_interval = b_cfg.map(|c| c.auto_spawn_interval).unwrap_or(0.0);
             let auto_interval = if base_auto_interval > 0.0 && b_team_tech.warship_rapid_deploy {
                 (base_auto_interval * 0.65).max(3.0)
@@ -509,28 +521,41 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                 if !spawn_list.is_empty() {
                     b.spawn_timer += dt;
                     if b.spawn_timer >= auto_interval {
-                        b.spawn_timer -= auto_interval;
-                        let mut offset_idx = 0i32;
-                        for entry in spawn_list {
-                            if let Some(ut) = parse_unit_type_from_str(&entry.unit_type) {
-                                for _ in 0..entry.count {
-                                    let ang = (offset_idx as f32) * 1.05;
-                                    let sx = (b.x + ang.cos() * 48.0).clamp(60.0, MAP_WIDTH - 60.0);
-                                    let sy = (b.y + 42.0 + ang.sin() * 20.0).clamp(60.0, MAP_HEIGHT - 60.0);
-                                    new_spawned_units.push((
-                                        b.team,
-                                        ut,
-                                        sx,
-                                        sy,
-                                        b.rally_x,
-                                        b.rally_y,
-                                    ));
-                                    offset_idx += 1;
+                        if team_supply[b_team_idx] < team_max_supply[b_team_idx] {
+                            b.spawn_timer -= auto_interval;
+                            let mut spawned_any = false;
+                            let mut offset_idx = 0i32;
+                            'warship_spawn_loop: for entry in spawn_list {
+                                if let Some(ut) = parse_unit_type_from_str(&entry.unit_type) {
+                                    for _ in 0..entry.count {
+                                        if team_supply[b_team_idx] >= team_max_supply[b_team_idx] {
+                                            break 'warship_spawn_loop;
+                                        }
+                                        team_supply[b_team_idx] += 1;
+                                        spawned_any = true;
+                                        let ang = (offset_idx as f32) * 1.05;
+                                        let sx =
+                                            (b.x + ang.cos() * 48.0).clamp(60.0, MAP_WIDTH - 60.0);
+                                        let sy = (b.y + 42.0 + ang.sin() * 20.0)
+                                            .clamp(60.0, MAP_HEIGHT - 60.0);
+                                        new_spawned_units.push((
+                                            b.team,
+                                            ut,
+                                            sx,
+                                            sy,
+                                            b.rally_x,
+                                            b.rally_y,
+                                        ));
+                                        offset_idx += 1;
+                                    }
                                 }
                             }
-                        }
-                        if b.team == Team::Player {
-                            warship_spawned_for_player = true;
+                            if spawned_any && b.team == Team::Player {
+                                warship_spawned_for_player = true;
+                            }
+                        } else {
+                            // Hết dân số -> giữ timer sẵn sàng, không vượt quá giới hạn Supply
+                            b.spawn_timer = auto_interval;
                         }
                     }
                 }
@@ -569,6 +594,7 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                             });
                         }
                     }
+                    team_supply[b_team_idx] += 1;
                     new_spawned_units.push((
                         b.team,
                         u_type,
@@ -883,6 +909,7 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
         apply_tech_bonuses_to_unit(&mut unit, &team_tech);
 
         engine.units.push(unit);
+        engine.team_eco_mut(team).supply += 1;
     }
 
     for mut p in new_turret_projectiles.drain(..) {
