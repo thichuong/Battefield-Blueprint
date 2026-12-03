@@ -72,6 +72,7 @@ pub fn process_commands(engine: &mut GameEngine) {
                 send_sync_event(engine);
             }
             ReactToEngineCommand::TogglePriorityTech { tech_id } => {
+                let is_extended = get_extended_tech_specialization(&tech_id).is_some();
                 if let Some(pos) = engine
                     .autoplay
                     .config
@@ -80,8 +81,38 @@ pub fn process_commands(engine: &mut GameEngine) {
                     .position(|t| t == &tech_id)
                 {
                     engine.autoplay.config.priority_techs.remove(pos);
+                    if !is_extended && !is_tech_unlocked(&engine.player_tech, &tech_id) {
+                        engine
+                            .autoplay
+                            .config
+                            .priority_techs
+                            .retain(|t| get_extended_tech_specialization(t).is_none());
+                    }
                 } else {
-                    engine.autoplay.config.priority_techs.push(tech_id);
+                    let can_add =
+                        if let Some(req_spec) = get_extended_tech_specialization(&tech_id) {
+                            let all_base_handled =
+                                crate::autoplay::ALL_TECH_IDS.iter().all(|&base_id| {
+                                    is_tech_unlocked(&engine.player_tech, base_id)
+                                        || engine
+                                            .autoplay
+                                            .config
+                                            .priority_techs
+                                            .iter()
+                                            .any(|t| t == base_id)
+                                });
+                            let spec_compatible = engine
+                                .player_tech
+                                .chosen_specialization
+                                .map(|s| s == req_spec)
+                                .unwrap_or(true);
+                            all_base_handled && spec_compatible
+                        } else {
+                            true
+                        };
+                    if can_add {
+                        engine.autoplay.config.priority_techs.push(tech_id);
+                    }
                 }
                 engine.autoplay_dirty = true;
                 send_sync_event(engine);

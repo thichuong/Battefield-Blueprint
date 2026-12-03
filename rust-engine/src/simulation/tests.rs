@@ -2142,3 +2142,65 @@ fn test_extended_magic_and_monster_effects() {
         "BroodQueen nâng cấp Ổ Ấp Siêu Tốc phải sinh bọ ở 65% thời gian gốc"
     );
 }
+
+#[test]
+fn test_toggle_priority_extended_tech_requires_all_mandatory_base_prioritized() {
+    use crate::bridge::ReactToEngineCommand;
+    let mut engine = GameEngine::new_headless();
+
+    // 1. Chưa ưu tiên / mở khóa đủ 19 tech bắt buộc -> không thể thêm tech mở rộng vào priority_techs
+    engine
+        .pending_commands
+        .push_back(ReactToEngineCommand::TogglePriorityTech {
+            tech_id: "warship_rapid_deploy".to_string(),
+        });
+    process_commands(&mut engine);
+    assert!(
+        engine.autoplay.config.priority_techs.is_empty(),
+        "Không được phép ưu tiên tech mở rộng trước khi ưu tiên xong các nhánh bắt buộc"
+    );
+
+    // 2. Chọn ưu tiên cho đủ 19 tech bắt buộc
+    for &base_id in &crate::autoplay::ALL_TECH_IDS {
+        engine
+            .pending_commands
+            .push_back(ReactToEngineCommand::TogglePriorityTech {
+                tech_id: base_id.to_string(),
+            });
+    }
+    process_commands(&mut engine);
+    assert_eq!(engine.autoplay.config.priority_techs.len(), 19);
+
+    // 3. Sau khi đã chọn ưu tiên xong các nhánh bắt buộc -> có thể chọn ưu tiên tech mở rộng
+    engine
+        .pending_commands
+        .push_back(ReactToEngineCommand::TogglePriorityTech {
+            tech_id: "warship_rapid_deploy".to_string(),
+        });
+    process_commands(&mut engine);
+    assert!(
+        engine
+            .autoplay
+            .config
+            .priority_techs
+            .iter()
+            .any(|t| t == "warship_rapid_deploy"),
+        "Phải chọn được ưu tiên tech mở rộng sau khi đã ưu tiên xong 19 tech bắt buộc"
+    );
+
+    // 4. Bỏ chọn ưu tiên 1 tech bắt buộc chưa mở khóa -> tech mở rộng cũng bị gỡ khỏi hàng đợi
+    engine
+        .pending_commands
+        .push_back(ReactToEngineCommand::TogglePriorityTech {
+            tech_id: "focused_laser".to_string(),
+        });
+    process_commands(&mut engine);
+    assert!(
+        !engine
+            .autoplay
+            .config
+            .priority_techs
+            .iter()
+            .any(|t| t == "warship_rapid_deploy")
+    );
+}

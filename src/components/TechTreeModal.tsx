@@ -24,7 +24,7 @@ interface TechTreeModalProps {
   autoPause?: boolean;
 }
 
-export type MajorBranch = 'science' | 'magic' | 'monster' | 'logistics';
+export type MajorBranch = 'science' | 'magic' | 'monster' | 'logistics' | 'extended';
 
 export interface TechNode {
   id: string;
@@ -491,6 +491,8 @@ interface TechCardProps {
   prerequisiteName?: string;
   isPriority?: boolean;
   priorityIndex?: number;
+  canTogglePriority?: boolean;
+  priorityLockReason?: string;
   onResearch: (techId: string) => void;
   onTogglePriority?: (techId: string) => void;
 }
@@ -505,6 +507,8 @@ const TechCard = React.memo<TechCardProps>(
     prerequisiteName,
     isPriority,
     priorityIndex,
+    canTogglePriority = true,
+    priorityLockReason,
     onResearch,
     onTogglePriority,
   }) => {
@@ -544,14 +548,24 @@ const TechCard = React.memo<TechCardProps>(
           {!isUnlocked && onTogglePriority && (
             <button
               onClick={() => onTogglePriority(node.id)}
-              className={`shrink-0 px-2 py-0.5 rounded text-[11px] font-mono font-bold flex items-center gap-1 transition-all cursor-pointer ${
+              disabled={!isPriority && !canTogglePriority}
+              className={`shrink-0 px-2 py-0.5 rounded text-[11px] font-mono font-bold flex items-center gap-1 transition-all ${
                 isPriority
-                  ? 'bg-amber-500 text-slate-950 shadow-[0_0_8px_rgba(245,158,11,0.5)]'
-                  : 'bg-slate-900/80 border border-slate-700 text-slate-400 hover:text-amber-300 hover:border-amber-400'
+                  ? 'bg-amber-500 text-slate-950 shadow-[0_0_8px_rgba(245,158,11,0.5)] cursor-pointer'
+                  : canTogglePriority
+                  ? 'bg-slate-900/80 border border-slate-700 text-slate-300 hover:text-amber-300 hover:border-amber-400 cursor-pointer'
+                  : 'bg-slate-900/50 border border-slate-800 text-slate-500 cursor-not-allowed'
               }`}
-              title="Đánh dấu ưu tiên tự động nâng cấp"
+              title={
+                isPriority
+                  ? 'Bỏ đánh dấu ưu tiên tự động'
+                  : !canTogglePriority && priorityLockReason
+                  ? priorityLockReason
+                  : 'Đánh dấu ưu tiên tự động nâng cấp'
+              }
             >
-              ⭐ {isPriority ? `ƯU TIÊN #${(priorityIndex ?? 0) + 1}` : 'ƯU TIÊN'}
+              {!isPriority && !canTogglePriority ? '🔒 ⭐' : '⭐'}{' '}
+              {isPriority ? `ƯU TIÊN #${(priorityIndex ?? 0) + 1}` : 'ƯU TIÊN'}
             </button>
           )}
         </div>
@@ -656,6 +670,8 @@ const TechCard = React.memo<TechCardProps>(
     }
     if (prev.isPriority !== next.isPriority) return false;
     if (prev.priorityIndex !== next.priorityIndex) return false;
+    if (prev.canTogglePriority !== next.canTogglePriority) return false;
+    if (prev.priorityLockReason !== next.priorityLockReason) return false;
     // 4. Các trường hợp còn lại (đặc biệt là 'unlocked'): BỎ QUA RE-RENDER HOÀN TOÀN
     return true;
   }
@@ -685,6 +701,14 @@ export const TechTreeModal: React.FC<TechTreeModalProps> = ({
   }, [techState, baseNodes]);
   const isFullTree = unlockedCount >= baseNodes.length;
   const chosenSpec = techState?.chosen_specialization ?? null;
+
+  const requiredHandledCount = useMemo(() => {
+    return baseNodes.filter(
+      (n) => Boolean(techState && (techState as any)[n.id]) || priorityTechs.includes(n.id)
+    ).length;
+  }, [techState, baseNodes, priorityTechs]);
+  const remainingRequiredPriorityCount = baseNodes.length - requiredHandledCount;
+  const allRequiredPrioritized = remainingRequiredPriorityCount === 0;
 
   const isUnlocked = useCallback(
     (id: string): boolean => {
@@ -724,10 +748,12 @@ export const TechTreeModal: React.FC<TechTreeModalProps> = ({
     [techState?.active_researches]
   );
 
-  const currentNodes = useMemo(
-    () => TECH_NODES.filter((n) => n.majorBranch === activeTab),
-    [activeTab]
-  );
+  const currentNodes = useMemo(() => {
+    if (activeTab === 'extended') {
+      return TECH_NODES.filter((n) => Boolean(n.requiredSpecialization));
+    }
+    return TECH_NODES.filter((n) => !n.requiredSpecialization && n.majorBranch === activeTab);
+  }, [activeTab]);
 
   // Nhóm theo tiểu nhánh
   const subBranches = useMemo(
@@ -763,6 +789,12 @@ export const TechTreeModal: React.FC<TechTreeModalProps> = ({
           desc: 'Khai khoáng mũi khoan quang học, lò phản ứng hạt nhân, gia cố kiến trúc và gia tốc động cơ.',
           accent: 'text-emerald-400 border-emerald-500',
         };
+      case 'extended':
+        return {
+          title: `BẢNG MỞ RỘNG & CHUYÊN HÓA TỐI THƯỢNG // SPECIALIZATION (${unlockedCount}/${baseNodes.length})`,
+          desc: 'Mở khóa sau khi hoàn thành đủ 19/19 công nghệ bắt buộc ở 4 nhánh trên. Chỉ được chọn 1 trong 3 hướng.',
+          accent: 'text-amber-300 border-amber-500',
+        };
     }
   };
 
@@ -794,160 +826,85 @@ export const TechTreeModal: React.FC<TechTreeModalProps> = ({
           </div>
         </div>
 
-        {/* Khung Chọn Hướng Chuyên Hóa Tối Thượng (Mở sau khi đủ 19/19 công nghệ, chỉ chọn 1 trong 3) */}
-        <div className="px-6 py-3 bg-slate-950/80 border-b border-cyan-900/50 shrink-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-            <div className="flex items-center gap-2.5 font-mono">
-              <span className="text-xs md:text-sm font-black tracking-wider text-amber-300">
-                ⚡ CHUYÊN HÓA TỐI THƯỢNG // CHỌN 1 TRONG 3 HƯỚNG ({unlockedCount}/{baseNodes.length} TECH)
-              </span>
-              {chosenSpec ? (
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/60">
-                  ĐÃ KÍCH HOẠT: {chosenSpec.toUpperCase()}
-                </span>
-              ) : isFullTree ? (
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-500 animate-pulse">
-                  SẴN SÀNG CHỌN HƯỚNG NÂNG CẤP!
-                </span>
-              ) : (
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-700">
-                  MỞ KHÓA ĐỦ 19/19 CÔNG NGHỆ ĐỂ CHỌN
-                </span>
-              )}
-            </div>
-            <span className="text-[11px] font-mono text-slate-400">
-              Lưu ý: Chỉ được chọn 1 nhánh, 2 nhánh còn lại sẽ bị khóa vĩnh viễn.
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {[
-              {
-                id: 'science' as SpecializationPath,
-                title: '🔬 KHOA HỌC',
-                accent: 'cyan',
-                desc: 'Mở khóa Chiến Hạm (Công trình di động, bắn Rocket, tự đẻ 2 Vanguard + 2 Laser + 2 Rocket) & Xe Pháo Lazer (di động, tia Laser + Khiên).',
-              },
-              {
-                id: 'magic' as SpecializationPath,
-                title: '🔮 MA THUẬT',
-                accent: 'purple',
-                desc: 'Warlock giết địch tiến hóa Cấm Chú Pháp Sư (niệm 2s nổ 50% MaxHP + 10%/s x5s); Kiếm Tiên tăng tu vi Nguyên Anh / Hóa Thần / Độ Kiếp (8/9/10 kiếm).',
-              },
-              {
-                id: 'monster' as SpecializationPath,
-                title: '🧬 QUÁI VẬT',
-                accent: 'amber',
-                desc: 'Titan có tỉ lệ sinh Siêu Titan (max dmg nhận 5% MaxHP/hit, chấn động khi đi & đánh); mở khóa Bọ Nữ Hoàng đẻ AcidBaneling trong Barracks.',
-              },
-            ].map((spec) => {
-              const isSelected = chosenSpec === spec.id;
-              const isLockedOut = (chosenSpec !== null && !isSelected) || !isFullTree;
-              const canSelect = isFullTree && chosenSpec === null;
-
-              const borderClass = isSelected
-                ? 'border-emerald-400 bg-emerald-950/35 shadow-[0_0_15px_rgba(16,185,129,0.25)]'
-                : canSelect
-                ? spec.accent === 'cyan'
-                  ? 'border-cyan-500/70 bg-cyan-950/25 hover:border-cyan-300'
-                  : spec.accent === 'purple'
-                  ? 'border-purple-500/70 bg-purple-950/25 hover:border-purple-300'
-                  : 'border-amber-500/70 bg-amber-950/25 hover:border-amber-300'
-                : 'border-slate-800 bg-slate-900/50 opacity-55';
-
-              return (
-                <div
-                  key={spec.id}
-                  className={`rounded-xl border p-3 flex flex-col justify-between gap-2 transition-all ${borderClass}`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-black text-xs md:text-sm text-slate-100">
-                        {spec.title}
-                      </span>
-                      {isSelected && (
-                        <span className="text-[10px] font-mono font-bold text-emerald-300 bg-emerald-900/60 px-1.5 py-0.5 rounded">
-                          ✓ ĐÃ CHỌN
-                        </span>
-                      )}
-                      {chosenSpec !== null && !isSelected && (
-                        <span className="text-[10px] font-mono font-bold text-rose-400 bg-rose-950/60 px-1.5 py-0.5 rounded">
-                          🔒 ĐÃ KHÓA
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-slate-300 mt-1 leading-snug">{spec.desc}</p>
-                  </div>
-                  {canSelect && onChooseSpecialization && (
-                    <button
-                      onClick={() => {
-                        onChooseSpecialization(spec.id);
-                        setActiveTab(spec.id.toLowerCase() as MajorBranch);
-                      }}
-                      className="w-full py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-mono font-black text-xs transition-all cursor-pointer active:scale-95"
-                    >
-                      CHỌN HƯỚNG NÀY
-                    </button>
-                  )}
-                  {isLockedOut && !isSelected && chosenSpec === null && (
-                    <div className="text-[10px] font-mono text-slate-500 flex items-center gap-1">
-                      <Lock className="w-3 h-3" /> Cần mở đủ 19/19 Tech
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 4 Tabs Chuyển Nhánh Tiến Hóa */}
-        <div className="grid grid-cols-4 border-b border-cyan-900/60 bg-slate-950/60 font-mono text-sm font-bold shrink-0">
+        {/* 5 Tabs Chuyển Nhánh Tiến Hóa */}
+        <div className="grid grid-cols-5 border-b border-cyan-900/60 bg-slate-950/60 font-mono text-xs md:text-sm font-bold shrink-0">
           <button
             onClick={() => setActiveTab('science')}
-            className={`py-3.5 px-4 flex items-center justify-center gap-2 border-b-2 transition-all cursor-pointer ${
+            className={`py-3 px-2 md:px-3 flex items-center justify-center gap-1.5 border-b-2 transition-all cursor-pointer ${
               activeTab === 'science'
                 ? 'border-cyan-400 text-cyan-300 bg-cyan-950/40 shadow-[inset_0_-2px_10px_rgba(0,229,255,0.2)]'
                 : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/50'
             }`}
           >
-            <Atom className="w-5 h-5 text-cyan-400" />
-            <span>🔬 KHOA HỌC (SCIENCE)</span>
+            <Atom className="w-4 h-4 md:w-5 md:h-5 text-cyan-400 shrink-0" />
+            <span>KHOA HỌC</span>
           </button>
 
           <button
             onClick={() => setActiveTab('magic')}
-            className={`py-3.5 px-4 flex items-center justify-center gap-2 border-b-2 transition-all cursor-pointer ${
+            className={`py-3 px-2 md:px-3 flex items-center justify-center gap-1.5 border-b-2 transition-all cursor-pointer ${
               activeTab === 'magic'
                 ? 'border-purple-400 text-purple-300 bg-purple-950/40 shadow-[inset_0_-2px_10px_rgba(168,85,247,0.2)]'
                 : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/50'
             }`}
           >
-            <Sparkles className="w-5 h-5 text-purple-400" />
-            <span>🔮 MA THUẬT (MAGIC)</span>
+            <Sparkles className="w-4 h-4 md:w-5 md:h-5 text-purple-400 shrink-0" />
+            <span>MA THUẬT</span>
           </button>
 
           <button
             onClick={() => setActiveTab('monster')}
-            className={`py-3.5 px-4 flex items-center justify-center gap-2 border-b-2 transition-all cursor-pointer ${
+            className={`py-3 px-2 md:px-3 flex items-center justify-center gap-1.5 border-b-2 transition-all cursor-pointer ${
               activeTab === 'monster'
                 ? 'border-amber-400 text-amber-300 bg-amber-950/40 shadow-[inset_0_-2px_10px_rgba(245,158,11,0.2)]'
                 : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/50'
             }`}
           >
-            <Bug className="w-5 h-5 text-amber-400" />
-            <span>🧬 QUÁI VẬT (MONSTERS)</span>
+            <Bug className="w-4 h-4 md:w-5 md:h-5 text-amber-400 shrink-0" />
+            <span>QUÁI VẬT</span>
           </button>
 
           <button
             onClick={() => setActiveTab('logistics')}
-            className={`py-3.5 px-4 flex items-center justify-center gap-2 border-b-2 transition-all cursor-pointer ${
+            className={`py-3 px-2 md:px-3 flex items-center justify-center gap-1.5 border-b-2 transition-all cursor-pointer ${
               activeTab === 'logistics'
                 ? 'border-emerald-400 text-emerald-300 bg-emerald-950/40 shadow-[inset_0_-2px_10px_rgba(16,185,129,0.2)]'
                 : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/50'
             }`}
           >
-            <Zap className="w-5 h-5 text-emerald-400" />
-            <span>⚙️ HẬU CẦN CƠ BẢN</span>
+            <Zap className="w-4 h-4 md:w-5 md:h-5 text-emerald-400 shrink-0" />
+            <span>HẬU CẦN</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('extended')}
+            className={`py-3 px-2 md:px-3 flex items-center justify-center gap-1.5 border-b-2 transition-all cursor-pointer ${
+              activeTab === 'extended'
+                ? 'border-amber-400 text-amber-200 bg-amber-950/40 shadow-[inset_0_-2px_10px_rgba(245,158,11,0.25)]'
+                : 'border-transparent text-slate-400 hover:text-amber-200 hover:bg-slate-900/50'
+            }`}
+          >
+            {!isFullTree ? (
+              <Lock className="w-4 h-4 text-slate-400 shrink-0" />
+            ) : (
+              <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+            )}
+            <span>MỞ RỘNG</span>
+            <span
+              className={`text-[10px] px-1.5 py-0.5 rounded font-black ${
+                chosenSpec
+                  ? 'bg-emerald-900/70 text-emerald-300'
+                  : isFullTree
+                  ? 'bg-amber-500 text-slate-950 animate-pulse'
+                  : 'bg-slate-800 text-slate-400'
+              }`}
+            >
+              {chosenSpec
+                ? chosenSpec.toUpperCase()
+                : isFullTree
+                ? 'CHỌN'
+                : `${unlockedCount}/19`}
+            </span>
           </button>
         </div>
 
@@ -982,83 +939,252 @@ export const TechTreeModal: React.FC<TechTreeModalProps> = ({
           </div>
         </div>
 
-        {/* Danh Sách Các Tiểu Nhánh & Node Công Nghệ */}
-        <div className="flex-1 overflow-y-auto p-5 md:p-6 flex flex-col md:flex-row gap-5 min-h-0 items-start">
-          {subBranches.map((subName) => {
-            const nodes = currentNodes.filter((n) => n.subBranch === subName);
-            return (
-              <div
-                key={subName}
-                className="w-full flex-1 min-w-0 flex flex-col gap-4 bg-slate-900/60 p-4 rounded-xl border border-slate-700/70 shadow-inner h-fit"
-              >
-                <div className="flex items-center justify-between pb-2.5 border-b border-slate-700/80 font-mono text-sm font-bold text-cyan-300">
-                  <span>{subName}</span>
-                  <span className="text-xs text-slate-400">{nodes.length} Nâng Cấp</span>
+        {/* Nội dung Tab đang chọn */}
+        {activeTab === 'extended' ? (
+          <div className="flex-1 overflow-y-auto p-5 md:p-6 flex flex-col gap-5 min-h-0">
+            {/* Ghi chú & trạng thái Bảng Mở Rộng */}
+            <div
+              className={`rounded-xl border p-4 font-mono text-xs md:text-sm space-y-2 ${
+                chosenSpec
+                  ? 'bg-emerald-950/25 border-emerald-500/60 text-emerald-200'
+                  : isFullTree
+                  ? 'bg-amber-950/35 border-amber-500/80 text-amber-100'
+                  : 'bg-slate-900/80 border-slate-700 text-slate-300'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-black tracking-wide">
+                  {!isFullTree ? (
+                    <>
+                      <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span className="text-amber-300">
+                        BẢNG MỞ RỘNG ĐANG BỊ KHÓA ({unlockedCount}/{baseNodes.length} TECH BẮT BUỘC)
+                      </span>
+                    </>
+                  ) : chosenSpec ? (
+                    <span className="text-emerald-300">
+                      ✓ ĐÃ KÍCH HOẠT HƯỚNG CHUYÊN HÓA: {chosenSpec.toUpperCase()}
+                    </span>
+                  ) : (
+                    <span className="text-amber-300 animate-pulse">
+                      ⚡ ĐÃ ĐỦ 19/19 TECH BẮT BUỘC — HÃY CHỌN 1 HƯỚNG BÊN DƯỚI!
+                    </span>
+                  )}
                 </div>
-
-                <div className="flex flex-col gap-3.5 w-full min-w-0">
-                  {nodes.map((node) => {
-                    const unlocked = isUnlocked(node.id);
-                    const researchItem = getResearchItem(node.id);
-                    const researching = !!researchItem;
-                    const progress = researchItem ? researchItem.progress : 0;
-                    const isOtherResearchingInBranch = isBranchResearching(node.majorBranch, node.id);
-                    const lockedBySpec = Boolean(
-                      node.requiredSpecialization && chosenSpec !== node.requiredSpecialization
-                    );
-                    const lockedByReq =
-                      Boolean(node.requires && !isUnlocked(node.requires)) || lockedBySpec;
-                    const canAfford = minerals >= node.minerals && energy >= node.energy;
-
-                    let status: 'unlocked' | 'researching' | 'available' | 'locked' = 'available';
-                    if (unlocked) {
-                      status = 'unlocked';
-                    } else if (researching) {
-                      status = 'researching';
-                    } else if (lockedByReq) {
-                      status = 'locked';
-                    } else if (isOtherResearchingInBranch || !canAfford) {
-                      status = 'available'; // nút sẽ disabled nếu cùng nhánh đang bận hoặc thiếu tiền
-                    }
-
-                    const reqNode = node.requires ? TECH_NODES.find((n) => n.id === node.requires) : undefined;
-                    const specLabel =
-                      node.requiredSpecialization === 'science'
-                        ? 'Khoa Học'
-                        : node.requiredSpecialization === 'magic'
-                          ? 'Ma Thuật'
-                          : 'Quái Vật';
-                    const prerequisiteName = lockedBySpec
-                      ? chosenSpec === null
-                        ? `Mở 19/19 Tech & Chọn hướng ${specLabel}`
-                        : `Chỉ mở nếu chọn hướng ${specLabel} (Đã chọn ${chosenSpec})`
-                      : reqNode
-                        ? reqNode.name
-                        : node.requires;
-                    const pIndex = priorityTechs.indexOf(node.id);
-                    const isPriority = pIndex !== -1;
-
-                    return (
-                      <TechCard
-                        key={node.id}
-                        node={node}
-                        status={status}
-                        progress={progress}
-                        isOtherResearching={isOtherResearchingInBranch}
-                        canAfford={canAfford}
-                        prerequisiteName={prerequisiteName}
-                        isPriority={isPriority}
-                        priorityIndex={pIndex}
-                        onResearch={onResearch}
-                        onTogglePriority={onTogglePriorityTech}
-                      />
-                    );
-                  })}
-                </div>
+                <span
+                  className={`text-[11px] font-bold px-2.5 py-0.5 rounded border ${
+                    allRequiredPrioritized
+                      ? 'bg-amber-950/70 border-amber-400/70 text-amber-300'
+                      : 'bg-slate-950 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  {allRequiredPrioritized
+                    ? '⭐ Đã chọn xong ưu tiên 19/19 nhánh bắt buộc — Có thể chọn ⭐ ưu tiên mở rộng'
+                    : `⭐ Còn ${remainingRequiredPriorityCount}/${baseNodes.length} tech bắt buộc chưa mở / chưa chọn ưu tiên`}
+                </span>
               </div>
-            );
-          })}
-        </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                📌 <strong>Ghi chú:</strong> Cần mở khóa đủ <strong>19/19 công nghệ bắt buộc</strong> ở 4 nhánh cơ bản
+                (Khoa Học, Ma Thuật, Quái Vật, Hậu Cần) để mở khóa Bảng Mở Rộng và chọn <strong>1 trong 3 hướng</strong>{' '}
+                (2 hướng còn lại sẽ bị khóa vĩnh viễn). Trong lúc chưa mở khóa, bạn vẫn có thể đánh dấu{' '}
+                <strong className="text-amber-300">⭐ ƯU TIÊN</strong> trước cho các nâng cấp mở rộng sau khi đã
+                chọn ưu tiên xong toàn bộ các nhánh bắt buộc.
+              </p>
+            </div>
+
+            {/* 3 Cột Chuyên Hóa Mở Rộng */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-start">
+              {[
+                {
+                  id: 'science' as SpecializationPath,
+                  title: '🔬 KHOA HỌC MỞ RỘNG',
+                  accent: 'cyan',
+                  desc: 'Mở khóa Chiến Hạm (công trình di động, bắn Rocket, tự đẻ 2 Vanguard + 2 Laser + 2 DarkRocketeer trong giới hạn Supply) & Xe Pháo Lazer (di động, tia Laser + Khiên).',
+                },
+                {
+                  id: 'magic' as SpecializationPath,
+                  title: '🔮 MA THUẬT MỞ RỘNG',
+                  accent: 'purple',
+                  desc: 'Warlock giết địch tiến hóa Cấm Chú Pháp Sư (niệm 2s nổ 50% MaxHP + 10%/s x5s); Kiếm Tiên đột phá tu vi Nguyên Anh / Hóa Thần / Độ Kiếp (8/9/10 kiếm).',
+                },
+                {
+                  id: 'monster' as SpecializationPath,
+                  title: '🧬 QUÁI VẬT MỞ RỘNG',
+                  accent: 'amber',
+                  desc: 'Titan có tỉ lệ sinh Siêu Titan (max dmg nhận 5% MaxHP/hit, chấn động khi đi & đánh); mở khóa Bọ Nữ Hoàng đẻ AcidBaneling trong giới hạn Supply.',
+                },
+              ].map((spec) => {
+                const isSelected = chosenSpec === spec.id;
+                const isWrongSpec = chosenSpec !== null && chosenSpec !== spec.id;
+                const canSelect = isFullTree && chosenSpec === null;
+                const specNodes = currentNodes.filter((n) => n.requiredSpecialization === spec.id);
+
+                const colBorder = isSelected
+                  ? 'border-emerald-400/80 bg-emerald-950/15'
+                  : isWrongSpec || !isFullTree
+                  ? 'border-slate-800 bg-slate-900/50'
+                  : spec.accent === 'cyan'
+                  ? 'border-cyan-500/70 bg-cyan-950/15'
+                  : spec.accent === 'purple'
+                  ? 'border-purple-500/70 bg-purple-950/15'
+                  : 'border-amber-500/70 bg-amber-950/15';
+
+                return (
+                  <div
+                    key={spec.id}
+                    className={`rounded-xl border p-4 flex flex-col gap-3.5 shadow-inner ${colBorder}`}
+                  >
+                    <div className="pb-3 border-b border-slate-700/80 flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-black text-sm text-slate-100">{spec.title}</span>
+                        {isSelected ? (
+                          <span className="text-[10px] font-mono font-bold text-emerald-300 bg-emerald-900/60 px-2 py-0.5 rounded">
+                            ✓ ĐÃ CHỌN
+                          </span>
+                        ) : isWrongSpec ? (
+                          <span className="text-[10px] font-mono font-bold text-rose-400 bg-rose-950/60 px-2 py-0.5 rounded">
+                            🔒 ĐÃ KHÓA
+                          </span>
+                        ) : !isFullTree ? (
+                          <span className="text-[10px] font-mono font-bold text-slate-400 bg-slate-800 px-2 py-0.5 rounded flex items-center gap-1">
+                            <Lock className="w-3 h-3" /> BỊ KHÓA
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-[11px] text-slate-300 leading-relaxed">{spec.desc}</p>
+                      {canSelect && onChooseSpecialization && (
+                        <button
+                          onClick={() => onChooseSpecialization(spec.id)}
+                          className="w-full py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-mono font-black text-xs transition-all cursor-pointer active:scale-95"
+                        >
+                          CHỌN HƯỚNG NÀY
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-3.5">
+                      {specNodes.map((node) => {
+                        const unlocked = isUnlocked(node.id);
+                        const researchItem = getResearchItem(node.id);
+                        const researching = !!researchItem;
+                        const progress = researchItem ? researchItem.progress : 0;
+                        const isOtherResearchingInBranch = isBranchResearching(node.majorBranch, node.id);
+                        const lockedBySpec = chosenSpec !== node.requiredSpecialization;
+                        const canAfford = minerals >= node.minerals && energy >= node.energy;
+
+                        let status: 'unlocked' | 'researching' | 'available' | 'locked' = 'available';
+                        if (unlocked) {
+                          status = 'unlocked';
+                        } else if (researching) {
+                          status = 'researching';
+                        } else if (lockedBySpec) {
+                          status = 'locked';
+                        }
+
+                        const specLabel =
+                          spec.id === 'science'
+                            ? 'Khoa Học'
+                            : spec.id === 'magic'
+                              ? 'Ma Thuật'
+                              : 'Quái Vật';
+                        const prerequisiteName = lockedBySpec
+                          ? chosenSpec === null
+                            ? `Mở 19/19 Tech & Chọn hướng ${specLabel}`
+                            : `Chỉ mở nếu chọn hướng ${specLabel} (Đã chọn ${chosenSpec})`
+                          : undefined;
+
+                        const pIndex = priorityTechs.indexOf(node.id);
+                        const isPriority = pIndex !== -1;
+                        const canTogglePriority =
+                          allRequiredPrioritized && (chosenSpec === null || chosenSpec === spec.id);
+                        const priorityLockReason = isWrongSpec
+                          ? `Hướng ${specLabel} đã bị khóa vĩnh viễn`
+                          : `Cần chọn ⭐ ưu tiên xong 19/19 công nghệ bắt buộc trước (còn ${remainingRequiredPriorityCount})`;
+
+                        return (
+                          <TechCard
+                            key={node.id}
+                            node={node}
+                            status={status}
+                            progress={progress}
+                            isOtherResearching={isOtherResearchingInBranch}
+                            canAfford={canAfford}
+                            prerequisiteName={prerequisiteName}
+                            isPriority={isPriority}
+                            priorityIndex={pIndex}
+                            canTogglePriority={canTogglePriority}
+                            priorityLockReason={priorityLockReason}
+                            onResearch={onResearch}
+                            onTogglePriority={onTogglePriorityTech}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 overflow-y-auto p-5 md:p-6 flex flex-col md:flex-row gap-5 min-h-0 items-start">
+            {subBranches.map((subName) => {
+              const nodes = currentNodes.filter((n) => n.subBranch === subName);
+              return (
+                <div
+                  key={subName}
+                  className="w-full flex-1 min-w-0 flex flex-col gap-4 bg-slate-900/60 p-4 rounded-xl border border-slate-700/70 shadow-inner h-fit"
+                >
+                  <div className="flex items-center justify-between pb-2.5 border-b border-slate-700/80 font-mono text-sm font-bold text-cyan-300">
+                    <span>{subName}</span>
+                    <span className="text-xs text-slate-400">{nodes.length} Nâng Cấp</span>
+                  </div>
+
+                  <div className="flex flex-col gap-3.5 w-full min-w-0">
+                    {nodes.map((node) => {
+                      const unlocked = isUnlocked(node.id);
+                      const researchItem = getResearchItem(node.id);
+                      const researching = !!researchItem;
+                      const progress = researchItem ? researchItem.progress : 0;
+                      const isOtherResearchingInBranch = isBranchResearching(node.majorBranch, node.id);
+                      const lockedByReq = Boolean(node.requires && !isUnlocked(node.requires));
+                      const canAfford = minerals >= node.minerals && energy >= node.energy;
+
+                      let status: 'unlocked' | 'researching' | 'available' | 'locked' = 'available';
+                      if (unlocked) {
+                        status = 'unlocked';
+                      } else if (researching) {
+                        status = 'researching';
+                      } else if (lockedByReq) {
+                        status = 'locked';
+                      }
+
+                      const reqNode = node.requires ? TECH_NODES.find((n) => n.id === node.requires) : undefined;
+                      const prerequisiteName = reqNode ? reqNode.name : node.requires;
+                      const pIndex = priorityTechs.indexOf(node.id);
+                      const isPriority = pIndex !== -1;
+
+                      return (
+                        <TechCard
+                          key={node.id}
+                          node={node}
+                          status={status}
+                          progress={progress}
+                          isOtherResearching={isOtherResearchingInBranch}
+                          canAfford={canAfford}
+                          prerequisiteName={prerequisiteName}
+                          isPriority={isPriority}
+                          priorityIndex={pIndex}
+                          onResearch={onResearch}
+                          onTogglePriority={onTogglePriorityTech}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* Footer */}
         <div className="px-6 py-3.5 border-t border-cyan-900/40 bg-slate-950/80 flex justify-between items-center text-xs md:text-sm text-slate-400 font-mono shrink-0">

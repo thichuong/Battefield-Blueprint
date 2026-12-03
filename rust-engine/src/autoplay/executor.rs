@@ -417,6 +417,13 @@ pub fn execute_action_for_team(
             let mut found_priority = false;
             if *use_priority_queue {
                 for p_tech in &priority_list {
+                    if let Some(req_spec) =
+                        crate::simulation::get_extended_tech_specialization(p_tech)
+                    {
+                        if team_tech.chosen_specialization != Some(req_spec) {
+                            continue;
+                        }
+                    }
                     if !crate::simulation::is_tech_unlocked(team_tech, p_tech)
                         && !team_tech
                             .active_researches
@@ -461,6 +468,18 @@ pub fn execute_action_for_team(
                         break;
                     }
                 }
+                if crate::simulation::is_tech_unlocked(team_tech, &target_tech) {
+                    if let Some(spec) = team_tech.chosen_specialization {
+                        for &ext_t in extended_techs_for_spec(spec) {
+                            if !crate::simulation::is_tech_unlocked(team_tech, ext_t)
+                                && !team_tech.active_researches.iter().any(|r| r.tech_id == ext_t)
+                            {
+                                target_tech = ext_t.to_string();
+                                break;
+                            }
+                        }
+                    }
+                }
             }
 
             let team_tech = engine.team_tech(team);
@@ -473,6 +492,11 @@ pub fn execute_action_for_team(
                     .preferred_specialization
                     .as_deref()
                     .and_then(crate::simulation::parse_specialization)
+                    .or_else(|| {
+                        priority_list
+                            .iter()
+                            .find_map(|t| crate::simulation::get_extended_tech_specialization(t))
+                    })
                     .unwrap_or_else(|| match team.index() % 3 {
                         0 => SpecializationPath::Science,
                         1 => SpecializationPath::Magic,
