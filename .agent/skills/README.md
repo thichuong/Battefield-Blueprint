@@ -1,6 +1,6 @@
 # BATTLEFIELD BLUEPRINT — AGENT SKILLS REGISTRY
 
-Chào mừng AI Coding Agent! Thư mục này chứa các kỹ năng chuyên biệt (Agent Skills) được thiết kế riêng cho kiến trúc độc đáo của Battlefield Blueprint.
+Thư mục này chứa các kỹ năng chuyên biệt (Agent Skills) được đồng bộ theo kiến trúc thực tế của dự án **Battlefield Blueprint** (Rust 2021 + WASM + `wgpu` + React 19 + Deep RL CUDA).
 
 ---
 
@@ -8,16 +8,16 @@ Chào mừng AI Coding Agent! Thư mục này chứa các kỹ năng chuyên bi�
 
 | Tên Kỹ Năng | Đường Dẫn | Phạm Vi Trách Nhiệm |
 | :--- | :--- | :--- |
-| **`rust-wasm-pipeline`** | [`.agent/skills/rust-wasm-pipeline/SKILL.md`](./rust-wasm-pipeline/SKILL.md) | Can thiệp Rust RTS Engine, ECS, Spatial Grid $O(1)$, kiểm thử `cargo test`, biên dịch WebAssembly và đồng bộ hóa `wasmBridge.ts`. |
-| **`gameplay-balancing-rl`** | [`.agent/skills/gameplay-balancing-rl/SKILL.md`](./gameplay-balancing-rl/SKILL.md) | Cân bằng chỉ số 3 tài nguyên, 4 hệ sát thương, mở rộng cây công nghệ 4 nhánh, lập trình Auto-Play và huấn luyện mạng Deep RL trên GPU CUDA / CPU headless. |
-| **`procedural-render-audio`** | [`.agent/skills/procedural-render-audio/SKILL.md`](./procedural-render-audio/SKILL.md) | Phát triển đồ họa vector thủ tục 100% (Stickman Tactical Blueprint Canvas 2D/WebGPU) và tổng hợp âm thanh Web Audio API Synth (không dùng file png/mp3). |
-| **`react-blueprint-ui`** | [`.agent/skills/react-blueprint-ui/SKILL.md`](./react-blueprint-ui/SKILL.md) | Phát triển giao diện React 19 + TypeScript + Tailwind CSS, thẩm mỹ Blueprint Neon, multi-canvas HUD overlay, modals và phím tắt. |
+| **`rust-wasm-pipeline`** | [`.agent/skills/rust-wasm-pipeline/SKILL.md`](./rust-wasm-pipeline/SKILL.md) | Rust RTS Engine (`simulation/`, `engine.rs`, `SimScratchpad`), `SpatialGrid` $O(1)$, Fog of War `96x96`, `cargo test -p rust-engine`, `./build-wasm.sh` và đồng bộ `bridge.rs` $\leftrightarrow$ `wasmBridge.ts`. |
+| **`gameplay-balancing-rl`** | [`.agent/skills/gameplay-balancing-rl/SKILL.md`](./gameplay-balancing-rl/SKILL.md) | Ma trận 4 hệ sát thương & kháng, kinh tế 3 tài nguyên (`30⚡ -> 10💎/s`), 17 `UnitType`, 8 `BuildingType`, 34 công nghệ (`19+15`) & 3 hướng chuyên hóa, Auto-Play Loop Cards và huấn luyện Deep RL Dual-Head MLP (`170,005` tham số) trên GPU CUDA / CPU Self-Play. |
+| **`procedural-render-audio`** | [`.agent/skills/procedural-render-audio/SKILL.md`](./procedural-render-audio/SKILL.md) | Đồ họa vector thủ tục 100% (`renderer/` Canvas 2D, `GpuCacheManager`, `wgpu 24.0` WebGPU/WebGL2 + WGSL shaders) và bộ tổng hợp âm thanh Web Audio API (`soundEngine.ts`, 14 presets). |
+| **`react-blueprint-ui`** | [`.agent/skills/react-blueprint-ui/SKILL.md`](./react-blueprint-ui/SKILL.md) | Giao diện React 19 + Tailwind CSS phong cách Blueprint Neon, 6-canvas Multi-Canvas HUD, Frame Pacing (`screenRefreshRate.ts`), Modals (`MainMenu`, `TechTreeModal`, `AutoPlayModal`, `TurretDefenseModal`, `SettingsModal`, `GuideModal`, `GameOverModal`, `ConfirmModal`), Auto-Pause và phím tắt. |
 
 ---
 
 ## 🚀 Cách Kích Hoạt Kỹ Năng
 
-- Khi làm việc trên tác vụ liên quan đến **Rust, ECS, Mô phỏng hoặc WASM**: Mở và đọc `rust-wasm-pipeline/SKILL.md`.
-- Khi làm việc trên tác vụ **Cân bằng game, Công nghệ, Auto-Play hoặc Huấn luyện AI**: Mở và đọc `gameplay-balancing-rl/SKILL.md`.
-- Khi làm việc trên tác vụ **Vẽ nhân vật, Hiệu ứng hình ảnh hoặc Âm thanh**: Mở và đọc `procedural-render-audio/SKILL.md`.
-- Khi làm việc trên tác vụ **Giao diện React, Menu, Hộp thoại hoặc Phím tắt**: Mở và đọc `react-blueprint-ui/SKILL.md`.
+- Khi làm việc với **Rust, ECS, SpatialGrid, Simulation hoặc WASM Bridge**: Đọc `rust-wasm-pipeline/SKILL.md`.
+- Khi làm việc với **Cân bằng game, Công nghệ, Chuyên hóa, Auto-Play hoặc Deep RL**: Đọc `gameplay-balancing-rl/SKILL.md`.
+- Khi làm việc với **Vẽ Stickman/Công trình, WebGPU Shaders, GPU Atlas hoặc Web Audio Synth**: Đọc `procedural-render-audio/SKILL.md`.
+- Khi làm việc với **Giao diện React, Multi-Canvas HUD, Modals, Frame Pacing hoặc Phím tắt**: Đọc `react-blueprint-ui/SKILL.md`.

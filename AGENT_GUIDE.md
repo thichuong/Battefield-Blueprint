@@ -1,219 +1,190 @@
 # HƯỚNG DẪN AGENT HOẠT ĐỘNG (AGENT OPERATIONAL GUIDE)
 ## Battlefield Blueprint — Tactical Stickman RTS
 
-> **Dành cho:** AI Coding Agents tham gia phát triển, bảo trì và mở rộng dự án.  
-> **Mục tiêu:** Cung cấp quy trình từng bước (Standard Operating Procedures - SOP), cây quyết định và các tiêu chuẩn kiểm thử giúp agent thực thi chuẩn xác ngay trong lượt đầu tiên (Zero-shot Accuracy).
+> **Dành cho:** AI Coding Agents tham gia phát triển, cân bằng, tối ưu và bảo trì dự án.  
+> **Mục tiêu:** Cung cấp cây quyết định và 7 quy trình vận hành chuẩn (SOP) khớp chính xác với kiến trúc thực tế của kho mã nguồn.
 
 ---
 
 ## 🧭 PHẦN 1: CÂY QUYẾT ĐỊNH & VÒNG ĐỜI XỬ LÝ NHIỆM VỤ
 
-Mỗi khi nhận yêu cầu từ người dùng, Agent cần phân loại nhiệm vụ theo ma trận sau:
-
-```
+```text
                           [YÊU CẦU CỦA NGƯỜI DÙNG]
                                      │
          ┌───────────────────────────┼───────────────────────────┐
          ▼                           ▼                           ▼
-[NHÓM I: SIMULATION & ENGINE]  [NHÓM II: GRAPHICS/AUDIO]  [NHÓM III: UI & MODALS]
-- Thêm/Sửa Unit, Building      - Vẽ hiệu ứng đạn/laser    - Tạo modal mới
-- Cân bằng Combat, Kinh tế     - Web Audio Synth FX       - Thêm phím tắt
-- Cây Công Nghệ                - Shaders WebGPU/Canvas    - Bảng điều khiển HUD
-- Thẻ lệnh Auto-Play           - Tối ưu Render loop       - Menu, Settings
+[NHÓM I: SIMULATION & AI]    [NHÓM II: GRAPHICS/AUDIO]   [NHÓM III: UI & DEPLOY]
+- Unit, Building, Tech       - Vector Stickman/Building  - MainMenu, Modals
+- Combat, Economy, Map       - WebGPU WGSL / TextureAtlas- Multi-Canvas layout
+- Chuyên hóa (Spec Paths)    - HUD / Minimap / Effects   - Phím tắt, Frame Pacing
+- Auto-Play & Deep RL        - Web Audio Synth FX        - Cloudflare Wrangler
          │                           │                           │
          ▼                           ▼                           ▼
- Sửa Rust Engine               Sửa Rust Renderer           Sửa React 19
-(`rust-engine/src/`)          hoặc `soundEngine.ts`       (`src/components/`)
+ Sửa Rust (`rust-engine/`)   Sửa `renderer/` hoặc        Sửa React 19 + TS
+                             `src/audio/soundEngine.ts`  (`src/App.tsx`, `components/`)
          │                           │                           │
          ▼                           │                           │
- Chạy Unit Test                      │                           │
-`cargo test -p rust-engine`          │                           │
+ `cargo test -p rust-engine`         │                           │
          │                           │                           │
          ▼                           │                           │
- Rebuild WebAssembly                 │                           │
-`./build-wasm.sh`                    │                           │
-         │                           │                           │
-         └───────────────────────────┼───────────────────────────┘
-                                     │
+ `./build-wasm.sh` (nếu sửa Rust) ◄──┘                           │
+         │                                                       │
+         └───────────────────────────┬───────────────────────────┘
                                      ▼
-                    [ĐỒNG BỘ TS & KIỂM TRA LINT]
-                    `src/bridge/wasmBridge.ts` (nếu có đổi API)
+                    [ĐỒNG BỘ BRIDGE & KIỂM TRA TYPE]
+                    `src/bridge/wasmBridge.ts` (nếu đổi schema)
                     `npm run lint` (`tsc -b --noEmit`)
                                      │
                                      ▼
-                        [XÁC MINH TOÀN DIỆN]
-                        `compile_applet` / `npm run build`
+                        [XÁC MINH BUNDLE TOÀN DIỆN]
+                        `npm run build` (`build:wasm` + `tsc -b` + `vite build`)
 ```
 
 ---
 
 ## 📋 PHẦN 2: CÁC QUY TRÌNH VẬN HÀNH TIÊU CHUẨN (7 SOPS)
 
----
-
 ### 🔹 SOP 1: Thêm Mới Hoặc Chỉnh Sửa Binh Chủng (Unit) & Công Trình (Building)
 
-**Bước 1: Khai báo Cấu hình trong Rust**
-- Mở `rust-engine/src/config/types.rs`:
-  - Thêm tên định danh vào enum `UnitType` hoặc `BuildingType`.
-- Mở `rust-engine/src/config/defaults.rs`:
-  - Khai báo chỉ số mặc định: Máu (`hp`), Tốc độ (`speed`), Tầm bắn (`attack_range`), Sát thương (`attack_damage`), Kiểu sát thương (`damage_type`), Bán kính AoE (`aoe_radius`), 4 chỉ số kháng (`resistances`), Chi phí (`cost_minerals`, `cost_energy`), Thời gian sản xuất (`training_time`).
-
-**Bước 2: Triển khai Vẽ Vector Procedural trong Rust Renderer**
-- Mở `rust-engine/src/renderer/units.rs` (đối với lính) hoặc `rust-engine/src/renderer/buildings.rs` (đối với nhà):
-  - Định nghĩa hàm vẽ vector: vẽ đầu tròn, vẽ thân/chi chuyển động theo chu kỳ bước chạy (sine function của `move_timer`), và vũ khí đặc trưng.
-  - Sử dụng màu Neon nhận diện theo phe hoặc theo thuộc tính binh chủng.
-
-**Bước 3: Cập nhật Cầu nối WASM & TypeScript**
-- Mở `src/bridge/wasmBridge.ts`:
-  - Bổ sung tên đơn vị mới vào kiểu `UnitStatsConfig` hoặc danh sách khởi tạo.
-- Cập nhật các Component React liên quan:
-  - `src/components/TechTreeModal.tsx`: Thêm thẻ hiển thị đơn vị trong nhánh công nghệ mở khóa.
-  - Command Card: Thêm nút huấn luyện/xây dựng tương ứng.
-
-**Bước 4: Kiểm thử và Biên dịch**
-```bash
-cargo test -p rust-engine
-./build-wasm.sh
-npm run lint
-```
+1. **Khai báo Type & Stats trong Rust**:
+   - `rust-engine/src/components.rs`: Cập nhật enum `UnitType` (17 biến thể hiện tại) hoặc `BuildingType` (8 biến thể hiện tại) cùng các helper (`cost`, `training_time`, `button_label`, `display_name`, `formation_role_tier`).
+   - `rust-engine/src/config/types.rs`: Bổ sung trường cấu hình nếu cần vào `UnitStatsConfig` / `BuildingStatsConfig` / `SpecializationConfig`.
+   - `rust-engine/src/config/defaults.rs`: Khai báo thông số mặc định (`hp`, `speed`, `attack_range`, `attack_damage`, `damage_type`, `aoe_radius`, `resistances`, `cost_minerals`, `cost_energy`, `training_time`/`build_time`, v.v.).
+2. **Logic Mô Phỏng & Điều Khiển**:
+   - `rust-engine/src/simulation/units.rs` / `buildings.rs` / `combat.rs`: Xử lý hành vi di chuyển, chiến đấu, kỹ năng riêng và áp dụng bonus công nghệ (`apply_tech_bonuses_to_unit`, `apply_tech_bonuses_to_building`).
+   - `rust-engine/src/simulation/hud_input.rs` & `renderer/command_card.rs`: Cập nhật nút Command Card nếu sản xuất/xây dựng được trực tiếp (và chuột phải để hoàn tiền `try_cancel_unit`).
+   - `rust-engine/src/ai/state.rs` & `ai/macro_ops.rs`: Phân loại đơn vị/công trình vào `TacticalSnapshot` nếu AI cần nhận biết.
+3. **Vẽ Vector Thủ Tục**:
+   - `rust-engine/src/renderer/units.rs` hoặc `buildings.rs` (Canvas 2D) và `rust-engine/src/renderer/gpu_cache.rs` + `gpu/texture_atlas.rs` + `gpu/mod.rs` (WebGPU atlas & batching).
+4. **Đồng bộ TypeScript & UI**:
+   - `src/bridge/wasmBridge.ts`: Đồng bộ interface nếu thay đổi `GameConfigData`.
+   - `src/components/AutoPlayModal.tsx` (`ALL_UNIT_TYPES` / cấu trúc xây dựng) và `src/components/GuideModal.tsx` / `TechTreeModal.tsx` nếu có công nghệ mở khóa đi kèm.
+5. **Kiểm thử & Build**:
+   ```bash
+   cargo test -p rust-engine
+   ./build-wasm.sh
+   npm run lint
+   ```
 
 ---
 
-### 🔹 SOP 2: Cân Bằng Chỉ Số Chiến Đấu & Kinh Tế (Combat & Economy)
+### 🔹 SOP 2: Cân Bằng Chỉ Số Chiến Đấu & Kinh Tế
 
-**Vị trí file tập trung:**
-- Hằng số vĩ mô: `rust-engine/src/config/constants.rs` (ví dụ: `ENERGY_CONVERSION_THRESHOLD`, `BUILD_SPEED_WORKER`, `CELL_SIZE`).
-- Chỉ số chi tiết từng unit/nhà: `rust-engine/src/config/defaults.rs`.
-- Công thức tính sát thương thực nhận: `rust-engine/src/simulation/combat.rs`.
-- Cơ chế thu thập mỏ và chuyển hóa năng lượng: `rust-engine/src/simulation/economy.rs`.
-
-**Quy tắc cân bằng bắt buộc:**
-1. **Kiểm tra Ma trận 4 Hệ Sát thương**:
-   - Khi tăng sát thương của một đơn vị hệ `Arcane`, phải nhớ rằng đơn vị đó đã có nội tại bỏ qua 50% Kháng Vật Lý.
-   - Sát thương `Explosive` luôn đi kèm bán kính `aoe_radius > 0` và có thể gây sát thương lên nhiều mục tiêu cùng lúc.
-2. **Kinh tế 3 Tài nguyên**:
-   - `Minerals` điều tiết số lượng quân cơ bản.
-   - `Energy` là nút thắt công nghệ cao và phòng thủ tháp. Tỷ lệ chuyển hóa chuẩn là $100⚡ \to 50💎$. Không được phá vỡ ngưỡng kích hoạt $1000⚡$.
-3. **Sau khi chỉnh sửa:**
-   - Biên dịch lại WASM qua `./build-wasm.sh` để các chỉ số mới có hiệu lực ngay trong game.
+- **Các file trọng tâm**:
+  - Hằng số hệ thống: `rust-engine/src/config/constants.rs` (`MAP_WIDTH`, `CELL_SIZE`, `ENERGY_CONVERSION_THRESHOLD`, `CONVERT_ENERGY_PER_SEC`, `CONVERT_MINERALS_PER_SEC`, `TERRITORY_RADIUS_*`, `VOID_WARLOCK_*`).
+  - Chỉ số đơn vị, công trình, công nghệ, chuyên hóa: `rust-engine/src/config/defaults.rs` & `types.rs`.
+  - Công thức sát thương & hiệu ứng: `rust-engine/src/simulation/combat.rs` (`calculate_effective_damage`, `apply_damage_to_unit_with_cap`, `handle_magic_kill_triggers`, `update_magic_circles`, `update_projectiles`).
+  - Kinh tế & chuyển hóa: `rust-engine/src/simulation/economy.rs` (`update_economy`, `calculate_energy_conversion`).
+- **Lưu ý quan trọng khi cân bằng**:
+  - `calculate_effective_damage` đối chiếu trực tiếp `DamageType` với trường `Resistances` cùng tên (`factor = (1.0 - r.clamp(-0.5, 0.85)).max(0.1)`).
+  - `EnergyConverter` trong `economy.rs` đọc hằng số `ENERGY_CONVERSION_THRESHOLD = 1000.0`, `CONVERT_ENERGY_PER_SEC = 30.0`, `CONVERT_MINERALS_PER_SEC = 10.0` từ `constants.rs` (tỷ lệ thực tế `30⚡ -> 10💎 / s`).
+  - `max_supply` được tính bằng `base_max_supply + team_supply_depots * depot.supply_bonus`.
+  - Sau khi sửa số liệu, luôn chạy `cargo test -p rust-engine` và `./build-wasm.sh`.
 
 ---
 
-### 🔹 SOP 3: Mở Rộng Hoặc Tinh Chỉnh Cây Công Nghệ (Tech Tree)
+### 🔹 SOP 3: Mở Rộng Cây Công Nghệ & Hướng Chuyên Hóa (Tech Tree & Specialization)
 
-**Bước 1: Khai báo Công nghệ trong Rust**
-- File `rust-engine/src/config/defaults.rs` (hoặc `tech.rs`):
-  - Khai báo ID công nghệ, tên hiển thị, nhánh (`Science`, `Magic`, `Monster`, `Logistics`), chi phí khoáng sản/năng lượng, thời gian nghiên cứu và danh sách công nghệ điều kiện tiên quyết (prerequisites).
-
-**Bước 2: Áp dụng Buff / Hiệu ứng trong Rust Simulation**
-- Mở `rust-engine/src/simulation/economy.rs` hoặc `combat.rs`:
-  - Kiểm tra cờ công nghệ khi tính toán chỉ số (ví dụ: tăng tầm bắn, tăng tốc độ di chuyển, tăng hồi máu, hoặc mở khóa nút sản xuất đơn vị mới).
-
-**Bước 3: Đồng bộ Giao diện React TechTreeModal**
-- Mở `src/components/TechTreeModal.tsx`:
-  - Thêm thẻ hiển thị công nghệ, icon, mô tả chi tiết và cơ chế gắn sao `[★]` để ưu tiên cho hệ thống Auto-Play.
-
-**Bước 4: Biên dịch lại WASM**:
-```bash
-./build-wasm.sh
-```
+1. **Khai báo State & Config trong Rust**:
+   - `rust-engine/src/resources.rs`: Thêm trường `bool` vào `TechTreeState` (hiện gồm 19 công nghệ cơ bản + 15 công nghệ mở rộng sau chuyên hóa `SpecializationPath`).
+   - `rust-engine/src/config/defaults.rs`: Thêm `TechItemConfig` với `branch` (`"science"`, `"magic"`, `"monster"`, hoặc `"logistics"`).
+2. **Xử lý Nghiên cứu & Hiệu ứng**:
+   - `rust-engine/src/simulation/commands.rs`: Cập nhật `is_tech_unlocked`, `process_update_tech_research`, `get_extended_tech_specialization` (nếu là công nghệ mở rộng), và `is_full_tech_tree_unlocked` (nếu thêm công nghệ cơ bản).
+   - `rust-engine/src/autoplay/executor.rs`: Cập nhật `ALL_TECH_IDS` / logic auto research nếu cần AI/Auto-Play tự nghiên cứu.
+   - `rust-engine/src/ai/state.rs`: Cập nhật `count_branch_techs` / `count_extended_techs` nếu ảnh hưởng tới vector trạng thái RL.
+3. **Đồng bộ Frontend React**:
+   - `src/bridge/wasmBridge.ts`: Thêm trường vào `TechState`.
+   - `src/App.tsx`: Khởi tạo mặc định trong `initialGameState.tech_state`.
+   - `src/components/TechTreeModal.tsx`: Thêm `TechNode` vào `TECH_NODES` (kèm `requires`, `requiredSpecialization`, `damageTypeBadge`/`resistanceBadge`).
+4. **Xác minh**: `cargo test -p rust-engine && ./build-wasm.sh && npm run lint`.
 
 ---
 
-### 🔹 SOP 4: Bổ Sung Điều Kiện & Thẻ Lệnh Auto-Play (Loop Cards Engine)
+### 🔹 SOP 4: Bổ Sung Điều Kiện, Hành Động Auto-Play & Tuyến Phòng Thủ
 
-**Bước 1: Khai báo Kiểu Điều kiện / Hành động trong Rust**
-- Mở `rust-engine/src/autoplay/types.rs`:
-  - Thêm biến thể mới vào enum `AutoCondition` (ví dụ: `EnemyNearbyCountGreaterThan { count: usize }`).
-  - Thêm biến thể mới vào enum `AutoAction` (ví dụ: `RetreatToBase`).
-
-**Bước 2: Triển khai Logic Đánh giá và Thực thi**
-- Mở `rust-engine/src/autoplay/executor.rs`:
-  - Bổ sung hàm kiểm tra điều kiện trong `check_condition()`.
-  - Bổ sung hành vi thực thi trong `execute_card_action()`.
-
-**Bước 3: Cập nhật Giao diện AutoPlayModal**
-- Mở `src/components/AutoPlayModal.tsx`:
-  - Thêm form nhập thông số điều kiện/hành động mới để người chơi có thể tự do lập trình thẻ lệnh từ giao diện web.
-
-**Bước 4: Kiểm thử Unit Test Autoplay & Rebuild WASM**:
-```bash
-cargo test -p rust-engine -- autoplay
-./build-wasm.sh
-```
+1. **Khai báo Rust Types**:
+   - `rust-engine/src/autoplay/types.rs`: Thêm biến thể vào `AutoCondition` hoặc `AutoAction` (serde tag `"type"`), hoặc cập nhật `TurretDefenseLine`.
+2. **Triển khai Thực thi**:
+   - `rust-engine/src/autoplay/executor.rs`: Bổ sung xử lý điều kiện & hành động trong vòng lặp thực thi thẻ lệnh.
+   - `rust-engine/src/autoplay/placement.rs`: Xử lý vị trí đặt móng nhà / rải tuyến `TurretTower` theo vector `p1 -> p2`.
+   - `rust-engine/src/autoplay/archetypes.rs`: Cập nhật các archetype mẫu nếu cần.
+3. **Đồng bộ TypeScript & UI**:
+   - `src/bridge/wasmBridge.ts`: Cập nhật `AutoCondition`, `AutoAction`, `TurretDefenseLine`, `AutoPlayConfig`.
+   - `src/components/AutoPlayModal.tsx` & `src/components/TurretDefenseModal.tsx`: Bổ sung giao diện cấu hình tương ứng.
+   - `src/App.tsx`: Cập nhật `defaultAutoPlay` nếu thay đổi cấu trúc bắt buộc.
+4. **Kiểm thử**:
+   ```bash
+   cargo test -p rust-engine -- autoplay
+   ./build-wasm.sh
+   npm run lint
+   ```
 
 ---
 
 ### 🔹 SOP 5: Huấn Luyện & Cập Nhật Deep RL Brain (`train_bot.sh`)
 
-Mô hình trí tuệ nhân tạo của trò chơi là một mạng nơ-ron hợp nhất duy nhất (`Deep Dual-Head MLP`) lưu tại `assets/rl_model.json`.
+Mô hình AI hợp nhất (`RlBrain`) sử dụng kiến trúc `64 -> 512 -> 256 -> (15 Actions + 6 Formations)` với `170,005` tham số.
 
-**Quy trình thực hiện:**
-1. **Kiểm tra Kiến trúc Mạng Nơ-ron**:
-   - Nếu thay đổi vector đặc trưng 64 chiều (`STATE_DIM = 64`): Phải cập nhật đồng thời trong:
-     - `rust-engine/src/ai/state.rs` (hàm trích xuất trạng thái).
-     - `rust-engine/src/rl.rs` (khởi tạo và forward pass).
-     - `rust-engine/src/cuda/rl_kernel.cu` (nhân CUDA C++).
-     - `rust-engine/src/bin/train_bot.rs` (vòng lặp huấn luyện).
-2. **Khởi chạy Huấn luyện Headless**:
+1. **Điểm chạm kiến trúc (nếu sửa State / Action / Network)**:
+   - `rust-engine/src/ai/state.rs`: Hàm trích xuất vector 64 chiều `extract_state_vector_for_team`.
+   - `rust-engine/src/ai/reward.rs` & `macro_ops.rs` & `reflexes.rs`: Reward shaping, thực thi 15 `BotStrategicAction`, phản xạ vi mô.
+   - `rust-engine/src/rl.rs`: Cấu trúc `RlBrain` (`STATE_DIM`, `ACTION_DIM`, `FORMATION_DIM`, `DEFAULT_HIDDEN_SIZE`, `DEFAULT_HIDDEN2_SIZE`).
+   - `rust-engine/src/cuda/rl_kernel.cu` & `cuda_accel.rs`: Nhân CUDA GPU Persistent VRAM Buffer & FFI wrapper.
+   - `rust-engine/src/bin/train_bot.rs`: Trình huấn luyện Headless đa luồng (100% Bot-vs-Bot Self-Play + Champion Pool + Multi-Agent Sharing).
+2. **Chạy huấn luyện**:
    ```bash
-   # Tiếp tục huấn luyện tích lũy từ trọng số hiện tại (128 ván):
-   ./train_bot.sh 128 0.25 1800 null true
+   # Mặc định: 128 ván/kịch bản, dt=0.25s, max_time=1800s, threads = CPU_CORES/4, resume từ model hiện tại
+   ./train_bot.sh
 
-   # Hoặc huấn luyện lại từ đầu nếu cấu trúc nơ-ron thay đổi:
+   # Tùy chỉnh tham số hoặc huấn luyện mới hoàn toàn từ đầu (scratch):
    ./train_bot.sh 128 0.25 1800 null false
    ```
-3. **Đồng bộ Mô hình vào Game**:
-   - Sau khi script chạy xong, trọng số mới được ghi vào `assets/rl_model.json` và `rust-engine/assets/rl_model.json`.
-   - Chạy `./build-wasm.sh` để nhúng file json này trực tiếp vào binary WASM thông qua macro `include_str!`.
+   *(Cũng hỗ trợ CLI flags qua `cargo run --release --bin train_bot -- --mode 1v1 --episodes 64 --scratch`.)*
+3. **Nhúng trọng số mới vào Game**:
+   - `train_bot` ghi đồng bộ ra `assets/rl_model.json` và `rust-engine/assets/rl_model.json`.
+   - Bắt buộc chạy `./build-wasm.sh` để `include_str!("../assets/rl_model.json")` trong `rl.rs` đóng gói trọng số mới vào WASM.
 
 ---
 
-### 🔹 SOP 6: Thêm Hiệu Ứng Đồ Họa Vector & Web Audio Synth Presets
+### 🔹 SOP 6: Hiệu Ứng Vector Procedural & Tổng Hợp Âm Thanh Web Audio API
 
-**Hiệu ứng Đồ Họa Procedural (Vector FX):**
-- Thêm hiệu ứng hạt, tia laser, sóng chấn động dậm đất vào `rust-engine/src/renderer/effects.rs`.
-- Đối với đường ống WebGPU: Cập nhật shader tương ứng trong `rust-engine/src/renderer/gpu/shaders.wgsl`.
-- Nhớ: Toàn bộ hiệu ứng được sinh ra theo công thức toán học (quỹ đạo parabol, suy giảm hàm mũ theo thời gian sống `lifetime`), không dùng texture ảnh.
-
-**Tổng hợp Âm Thanh Thủ Tục (Procedural Web Audio API):**
-- Mở `src/audio/soundEngine.ts`.
-- Tạo hàm phát âm thanh mới sử dụng Web Audio API (ví dụ: `playShockwaveSound()`, `playLaserContinuous()`):
-  - Khởi tạo AudioContext.
-  - Cấu hình Oscillator (tần số, loại sóng: sine, triangle, sawtooth).
-  - Cấu hình Envelope qua `gainNode.gain.exponentialRampToValueAtTime`.
-- Trong Rust Engine (`rust-engine/src/simulation/`): Phát sự kiện `Event::PlaySound { sound: "laser".into() }` khi xảy ra tương tác.
+1. **Đồ họa Vector & WebGPU**:
+   - Hiệu ứng hạt, sóng chấn động, đạn đạo, vòng ma thuật: `rust-engine/src/renderer/effects.rs` và `rust-engine/src/renderer/gpu/mod.rs` / `shaders.wgsl`.
+   - Sprite mới trong GPU Atlas: cập nhật `rust-engine/src/renderer/gpu_cache.rs` và `renderer/gpu/texture_atlas.rs`.
+   - Không dùng file ảnh tĩnh.
+2. **Âm thanh Thủ tục (`src/audio/soundEngine.ts`)**:
+   - Thêm nhánh `case '<sound_id>':` trong `ProceduralAudioEngine.playSound(sound: string)` dùng `OscillatorNode` + `GainNode`.
+   - Từ Rust (`rust-engine/src/simulation/`), phát sự kiện:
+     ```rust
+     engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+         sound: "<sound_id>".to_string(),
+     });
+     ```
 
 ---
 
-### 🔹 SOP 7: Thêm Tính Năng Giao Diện React 19, Modal Hoặc Phím Tắt
+### 🔹 SOP 7: Giao Diện React 19, Modals, Phím Tắt & Triển Khai Cloudflare
 
-**Bước 1: Tạo Component Mới**
-- Đặt file trong `src/components/` (ví dụ: `CustomFeatureModal.tsx`).
-- Áp dụng các class Tailwind mang đậm phong cách Neon Blueprint:
-  ```tsx
-  <div className="bg-slate-950/90 border border-cyan-500/40 backdrop-blur-md rounded-lg p-6 shadow-[0_0_20px_rgba(6,182,212,0.2)]">
-  ```
-- Sử dụng icon từ thư viện `lucide-react`.
-
-**Bước 2: Xử Lý Phím Tắt & Tự Động Tạm Dừng**
-- Mở `src/App.tsx`:
-  - Đăng ký phím tắt trong sự kiện `window.addEventListener('keydown', ...)`.
-  - Đảm bảo phím tắt không kích hoạt khi người chơi đang gõ trong ô `<input>` hoặc `<textarea>`.
-  - Đồng bộ trạng thái tạm dừng: Khi modal mở, nếu setting `autoPauseOnModal` bật, gọi `wasmBridge.sendCommand({ type: 'Pause' })`. Khi đóng modal, gửi `{ type: 'Resume' }`.
+1. **Component Modal & HUD**:
+   - Tạo hoặc sửa component trong `src/components/`, dùng phong cách Tactical Blueprint (`bg-[#020813]` / `bg-slate-950`, `border-cyan-500/...`, `font-mono`, icon `lucide-react`).
+   - Lưu ý giữ nguyên kích thước 6 lớp `<canvas>` trong `src/App.tsx` khớp với `rust-engine/src/config/constants.rs` (`MINIMAP_SIZE = 220`, `SELECTION_PANEL = 480x180`, `COMMAND_CARD = 285x238`, Top Bar `48px`).
+2. **Phím tắt & Auto-Pause**:
+   - Đăng ký phím tắt ở `src/App.tsx` (`onKeyDown` -> gửi lên React modal state hoặc chuyển xuống `wasmBridge.onKeyDown(e.code)` -> `simulation::handle_hotkeys`).
+   - Nếu mở Modal tạm dừng trận đấu, bổ sung vào `isAnyPauseModalOpen` trong `src/App.tsx` để đồng bộ với `settings.autoPause` (`SetPaused`).
+3. **Kiểm tra Build & Deploy Cloudflare Workers**:
+   - Cấu hình deploy tĩnh nằm trong `wrangler.jsonc` (`assets.directory = "./dist"`, SPA fallback).
+   - Chạy `npm run lint`, `npm run build`, và kiểm thử local với `npm run cf:dev` (hoặc `npm run preview`).
 
 ---
 
 ## 🔍 PHẦN 3: BẢNG KIỂM TRA ĐỘ HOÀN THIỆN (VERIFICATION CHECKLIST)
 
-Trước khi bàn giao kết quả hoặc hoàn tất lượt làm việc, Agent PHẢI tự kiểm tra lại theo danh sách sau:
+Trước khi hoàn tất tác vụ, Agent cần kiểm tra:
 
-- [ ] **Rust Tests**: Chạy `cargo test -p rust-engine` không có bất kỳ test nào thất bại.
-- [ ] **WASM Rebuild**: Đã chạy `./build-wasm.sh` thành công nếu có chỉnh sửa mã Rust.
-- [ ] **TypeScript Types**: Các schema trong `src/bridge/wasmBridge.ts` hoàn toàn khớp với Rust `bridge.rs`.
-- [ ] **Lint Check**: Chạy `npm run lint` (`tsc -b --noEmit`) đạt kết quả 0 lỗi (Zero Errors).
-- [ ] **Production Build**: Chạy `npm run build` tạo bundle thành công không gặp cảnh báo nghiêm trọng.
-- [ ] **Không Có File Asset Tĩnh Mới**: Kiểm tra `git status` đảm bảo không có file png/mp3 nào được thêm mới.
-- [ ] **Bảo Toàn Hiệu Năng**: Không đưa các thao tác cấp phát bộ nhớ động vào vòng lặp render/tick.
-- [ ] **Phím Tắt Toàn Cục**: Tất cả phím tắt mặc định (`Space`, `A`, `F`, `T`, `B`, `H`, `ESC`, `F3`/`~`) tiếp tục hoạt động mượt mà.
+- [ ] **Rust Tests**: `cargo test -p rust-engine` (hoặc `cargo test` tại `rust-engine/`) đạt 100% pass.
+- [ ] **WASM Rebuild**: Đã chạy `./build-wasm.sh` nếu có bất kỳ sửa đổi nào trong `rust-engine/`.
+- [ ] **Bridge Sync**: `ReactToEngineCommand`, `EngineToReactEvent`, `TechState`, `AutoPlayConfig`, `GameConfigData` khớp giữa `rust-engine/src/` và `src/bridge/wasmBridge.ts`.
+- [ ] **TypeScript Check**: `npm run lint` (`tsc -b --noEmit`) báo 0 lỗi.
+- [ ] **Production Build**: `npm run build` hoàn tất thành công ra `./dist`.
+- [ ] **No Static Media**: `git status` không chứa file `.png`, `.jpg`, `.svg`, `.mp3`, `.wav` mới.
+- [ ] **Performance & Hotkeys**: Không tạo allocation/O(N²) mới trong tick loop; giữ nguyên đầy đủ phím tắt (`Space`, `A`, `C`, `F`, `T`, `B`, `H`, `ESC`, `=`/`-`, `WASD`, `F3`/`~`).

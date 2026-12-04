@@ -1,117 +1,114 @@
 # Battlefield Blueprint — Tactical Stickman RTS
 
-**Battlefield Blueprint** là tựa game Chiến thuật Thời gian thực (RTS) tốc độ cao trên nền tảng Web, mang phong cách đồ họa **Người Que trên Bản vẽ Kỹ thuật Số (Blueprint Tactical Neon)**.
+**Battlefield Blueprint** là tựa game Chiến thuật Thời gian thực (RTS) tốc độ cao chạy trực tiếp trên trình duyệt Web, mang phong cách đồ họa **Người Que trên Bản vẽ Kỹ thuật Số (Blueprint Tactical Neon)**.
 
-Dự án kết hợp kiến trúc lai hiệu năng cao giữa **Rust + WebAssembly (`wgpu` WebGPU/WebGL2)** và **React 19 + TypeScript**, đi kèm hệ thống **AI Học Tăng Cường Sâu (Deep Reinforcement Learning)** được huấn luyện tăng tốc trực tiếp trên **GPU NVIDIA CUDA**.
+Dự án kết hợp kiến trúc lai hiệu năng cao giữa **Rust 2021 + WebAssembly (`wgpu` WebGPU / WebGL2 + Canvas 2D fallback)** và **React 19 + TypeScript + Tailwind CSS**, tích hợp hệ thống **Auto-Play Loop Cards** và **AI Học Tăng Cường Sâu (Deep Reinforcement Learning)** tăng tốc trực tiếp trên **GPU NVIDIA CUDA**.
 
 ---
 
-## ✨ Điểm nhấn kiến trúc & Công nghệ
+## ✨ Điểm nhấn Kiến trúc & Công nghệ
 
 - **Kiến trúc Hybrid Rust Wasm + React 19**:
-  - **Rust Engine (`rust-engine`)**: Đảm nhiệm toàn bộ vòng lặp mô phỏng RTS thời gian thực (ECS, Spatial Grid truy vấn không gian $O(1)$, tìm đường, khai thác, xây dựng, chiến đấu, đạn đạo, Sương mù chiến tranh Fog of War, 6 đội hình chiến thuật, Auto-Play Executor và mạng nơ-ron RL AI).
-  - **Multi-Canvas Layering & GPU Pipeline (`wgpu`)**: Kết xuất chiến trường qua đường ống đồ họa **WebGPU** (tự động fallback sang **WebGL2**) kết hợp các lớp Canvas 2D tách biệt cho HUD (Minimap, Selection, Command Card có cơ chế tự động ẩn/hiện thông minh), mở khóa trần tốc độ khung hình **200+ FPS**.
-  - **Đồ họa & Âm thanh Procedural 100%**: Toàn bộ nhân vật, công trình, hiệu ứng hạt/laser được vẽ bằng hình học vector toán học và toàn bộ âm thanh chiến trường được tổng hợp trực tiếp qua **Web Audio API Procedural Synth** — không phụ thuộc vào file ảnh hay file âm thanh bên ngoài.
-- **Chiến trường Đa phe 8 Người chơi (`4800 x 4800`)**:
-  - Hỗ trợ tối đa **8 vị trí xuất phát (8 Slots)** với bảng màu Neon nhận diện riêng biệt đồng bộ giữa chiến trường và Minimap.
-  - 6 kịch bản thiết lập nhanh (**1v1**, **2v2**, **3v3**, **4v4**, **2v2v2**, **8-FFA Hỗn chiến**) hoặc tùy chỉnh phe phái/AI tự do cho từng ô người chơi ngay tại Main Menu.
+  - **Rust Engine (`rust-engine`)**: Đảm nhiệm toàn bộ mô phỏng RTS (ECS, `SpatialGrid` $33 \times 33$ truy vấn $O(1)$, di chuyển, khai thác, xây dựng, lãnh thổ, chiến đấu, đạn đạo, vòng ma thuật, Fog of War $96 \times 96$, 6 đội hình chiến thuật, Auto-Play Executor và mạng Deep RL `RlBrain`).
+  - **2 Vòng Lặp Tách Rời (Decoupled Sim & Render)**: Vòng lặp logic chạy cố định **60Hz** (`engine_sim_step`, hỗ trợ tăng tốc độ trận đấu **1.0x – 2.0x**), tách biệt hoàn toàn khỏi vòng lặp dựng hình (`engine_render_frame`) với Frame Pacing độc lập (**V-Sync** tự đo tần số quét màn hình, **60 / 90 / 120 / 240 FPS**, hoặc **Unlimited**) và nội suy khung hình mượt mà.
+  - **WebGPU / WebGL2 (`wgpu 24.0`) + Multi-Canvas HUD**: Dựng cảnh qua pipeline GPU (`TextureAtlas`, `SpriteBatch`, `FogPass`, WGSL Shaders) kèm chế độ fallback Canvas 2D tự động, kết hợp 5 lớp Canvas HUD tách biệt (`Top Bar`, `Minimap`, `Selection Panel`, `Command Card`, `Dynamic Overlay`).
+  - **Đồ họa & Âm thanh Procedural 100%**: Toàn bộ nhân vật, công trình, đạn đạo và hiệu ứng hạt được vẽ từ công thức vector toán học; toàn bộ 14 hiệu ứng âm thanh chiến trường được tổng hợp thời gian thực qua **Web Audio API** (`src/audio/soundEngine.ts`) — không sử dụng bất kỳ file ảnh hay âm thanh tĩnh nào.
+- **Chiến trường Đa phe Tối đa 8 Người chơi (`4800 x 4800`)**:
+  - Hỗ trợ 8 vị trí xuất phát (8 Slots) với bảng màu Neon riêng biệt đồng bộ giữa chiến trường và Minimap.
+  - 6 chế độ thiết lập nhanh (**1v1**, **2v2**, **3v3**, **4v4**, **3 Phe 2v2v2**, **8-FFA Hỗn chiến**) cùng chế độ **Tùy chỉnh (Custom)** và 3 mức độ khó AI (**Easy**, **Normal**, **Hard**).
 
 ---
 
 ## ⚔️ Cơ chế Chiến đấu & Kinh tế Chiến trường
 
 ### 1. Hệ thống Kinh tế 3 Tài nguyên & Chuyển hóa Vĩ mô
-- 💎 **Khoáng sản (Minerals)**: Khai thác từ các cụm mỏ quặng bằng `ENGINEER // WORKER`. Dùng để xây dựng căn cứ và huấn luyện quân đội.
-- ⚡ **Năng lượng (Energy)**: Sản sinh liên tục mỗi giây từ `POWER REACTOR`. Dùng để nghiên cứu công nghệ, sản xuất binh chủng cấp cao và nạp đạn cho tháp canh.
-- 👥 **Dân số (Supply)**: Giới hạn quy mô quân đoàn (khởi đầu `4/10`). Mở rộng bằng cách xây dựng `SUPPLY DEPOT` (`+8 Supply`) hoặc `HQ COMMAND CENTER` (`+10 Supply`).
-- 🔄 **Cơ chế Trạm Chuyển Hóa (`ENERGY CONVERTER`)**: Khi năng lượng dự trữ vượt ngưỡng **1000⚡**, mỗi trạm tự động chuyển hóa năng lượng dư thừa thành Khoáng sản theo tỷ lệ **100⚡ ➔ 50💎** mỗi giây.
+- 💎 **Khoáng sản (Minerals — khởi đầu `200`)**: Khai thác từ mỏ quặng bởi `ENGINEER // WORKER` (`10💎` mỗi chuyến trong `2.0s`, tăng lên `15💎` trong `1.4s` sau nâng cấp *Khoan Quang Học*).
+- ⚡ **Năng lượng (Energy — khởi đầu `50`, nền `+2⚡/s`)**: Sản sinh liên tục `+8⚡/s` từ mỗi `POWER REACTOR` (`+50%` với *Lò Phản Ứng Siêu Nạp*). Dùng cho nghiên cứu công nghệ, binh chủng cấp cao và tháp phòng thủ.
+- 👥 **Dân số (Supply — khởi đầu `4/10`)**: Mở rộng trần dân số thêm `+8 Supply` với mỗi `SUPPLY DEPOT` hoàn thành.
+- 🔄 **Trạm Chuyển Hóa (`ENERGY CONVERTER`)**: Khi năng lượng dự trữ vượt ngưỡng **1000⚡**, mỗi trạm tự động tiêu thụ tối đa **30⚡/s** để chuyển hóa thành **10💎/s** (tỷ lệ **3:1**).
 
-### 2. Ma trận 4 Hệ Sát thương & Chỉ số Kháng (Combat Matrix)
-Mọi đơn vị và công trình đều sở hữu 4 chỉ số kháng riêng biệt (`Kháng Vật lý`, `Kháng Năng lượng`, `Kháng Nổ`, `Kháng Ma thuật`) hiển thị trực quan theo thời gian thực trên HUD:
+### 2. Ma trận 4 Hệ Sát thương & Chỉ số Kháng
+Mọi đơn vị và công trình sở hữu 4 chỉ số kháng độc lập (`Physical`, `Energy`, `Explosive`, `Arcane`, kẹp trong khoảng `[-50%, 85%]`, tối thiểu nhận `10%` sát thương gốc hoặc `1 DMG`):
 
 | Hệ sát thương | Màu hiển thị | Đặc tính chiến thuật |
 | :--- | :--- | :--- |
-| ⚔️ **Vật lý (Physical)** | Trắng / Vàng kim | Sát thương cơ bản từ súng trường, pháo phòng thủ HQ và cự thú. Giảm trừ trực tiếp bởi Giáp Vật Lý. |
-| ⚡ **Năng lượng (Energy)** | Xanh Cyan Neon | Chùm tia Plasma và Laser hội tụ tốc độ cao, khắc chế mạnh các mục tiêu giáp vật lý dày. |
-| 💥 **Nổ AoE (Explosive)** | Cam Đỏ rực | Tên lửa hắc ám và bọ cảm tử gây sát thương lan diện rộng (bán kính `35px - 75px`). |
-| ✨ **Ma thuật (Arcane)** | Tím Huyền ảo | Phi kiếm tiên đạo và pháp trận hư không. **Bỏ qua 50% Kháng Vật Lý** của mục tiêu. |
+| ⚔️ **Vật lý (Physical)** | Trắng `#f8fafc` | Sát thương tiêu chuẩn từ súng trường, pháo HQ và cự thú; giảm trừ theo `Kháng Vật Lý`. |
+| ⚡ **Năng lượng (Energy)** | Xanh Cyan `#38bdf8` | Kiếm Plasma và tia Laser liên tục tích cộng dồn sát thương theo thời gian; giảm trừ theo `Kháng Năng Lượng`. |
+| 💥 **Nổ AoE (Explosive)** | Cam Đỏ `#fb923c` | Tên lửa hắc ám, Chiến Hạm và bọ cảm tử gây sát thương lan diện rộng (bán kính `35px – 75px`); giảm trừ theo `Kháng Nổ`. |
+| ✨ **Ma thuật (Arcane)** | Tím `#c084fc` | Phi kiếm chân khí, pháp trận hư không đốt `% Max HP/s` và Cấm Chú; giảm trừ theo `Kháng Ma Thuật`. |
+
+> **Chú Ấn Ăn Mòn (`Corrosive Curse`)**: Khi nghiên cứu xong, mọi đòn đánh và tick sát thương làm giảm vĩnh viễn `-4%` cả 4 chỉ số kháng của đơn vị địch trúng đòn (tối thiểu `0%`).
 
 ---
 
-## 👥 Hệ thống 10 Binh chủng Người Que (Units)
+## 👥 Hệ thống Binh chủng Người Que (17 `UnitType`)
 
-| Binh chủng | Nhánh | Chi phí & Thời gian | Máu / Tốc độ | Sát thương & Tầm bắn | Đặc tính độc quyền |
+### 10 Binh chủng Chuẩn & 1 Binh chủng Chuyên hóa (`BroodQueen`)
+
+| Binh chủng | Nguồn & Mở khóa | Chi phí & Thời gian | Máu / Tốc độ | Sát thương & Tầm bắn | Đặc tính nổi bật |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 🔧 **Engineer // Worker** | Cơ bản | `50💎` • `5s` | `90 HP` / `120` | `5 Physical` (`30px` / `1.0s`) | Khai thác mỏ khoáng sản và thi công xây dựng công trình. |
-| ⚔️ **Striker // Shock Trooper** | Cơ bản | `75💎` • `7s` | `160 HP` / `140` | `22 Energy` (`40px` / `0.8s`) | Kiếm sĩ Plasma cơ động cao, áp sát chém năng lượng tầm gần. |
-| 🎯 **Marksman // Rifleman** | Cơ bản | `100💎 20⚡` • `8s` | `120 HP` / `110` | `14 Physical` (`160px` / `1.1s`) | Xạ thủ tầm xa chủ lực đầu trận, tăng tầm bắn khi nâng cấp Đạn Từ Tính. |
-| 🛡️ **Vanguard // Shielder** | Khoa học | `150💎 50⚡` • `12s` | `320 HP` / `90` | `18 Physical` (`45px` / `1.2s`) | Kháng đa hệ cao; tự động tái tạo lá chắn **100 Shield HP** mỗi 5 giây. |
-| ⚡ **Siege // Laser Marksman** | Khoa học | `175💎 100⚡` • `15s` | `110 HP` / `95` | `1+ Energy` (`220px` / `0.2s`) | Khóa mục tiêu và chiếu tia Laser liên tục, tích cộng dồn tăng sát thương theo thời gian. |
-| 🚀 **Dark Tech // Rocketeer** | Khoa học | `160💎 80⚡` • `14s` | `140 HP` / `95` | `50 Explosive` (`200px` / `1.5s`) | Phóng tên lửa nổ lan AoE bán kính `50px`, hủy diệt cụm lính co cụm. |
-| 🗡️ **Celestial // Swordmaster** | Ma thuật | `180💎 90⚡` • `15s` | `170 HP` / `130` | `40 Arcane` (`140px` / `0.1s`) | Tích trữ tối đa **7 phi kiếm** (hồi 1 kiếm/s), phóng kiếm liên thanh xuyên 50% giáp vật lý. |
-| 💀 **Void // Shadow Warlock** | Ma thuật | `200💎 120⚡` • `16s` | `135 HP` / `100` | `10% Max HP/s` (`175px` / `2.0s`) | Triệu hồi pháp trận hư không bán kính `75px` tồn tại 5s, đốt **10% máu tối đa/giây**. |
-| 🦣 **Behemoth // Titan** | Quái vật | `250💎 100⚡` • `20s` | `650 HP` / `60` | `40 Physical` (`55px` / `1.5s`) | Cự thú siêu chống chịu (`50% Kháng Vật Lý`), dậm chấn động AoE bán kính `35px`. |
-| 🦗 **Swarm // Acid Baneling** | Quái vật | `60💎 30⚡` • `6s` | `100 HP` / `160` | `90 Explosive` (`25px` / `0.5s`) | Bọ tốc độ cao lao vào tự nổ axit AoE `70px`, **gây x2 sát thương (180 DMG) lên công trình**. |
+| 🔧 **Engineer // Worker** | HQ (Mặc định) | `50💎` • `5s` | `90 HP` / `120` | `5 Physical` (`30px` / `1.0s`) | Khai thác mỏ khoáng sản và tăng tốc thi công công trình. |
+| ⚔️ **Striker // Shock Trooper** | Barracks (Mặc định) | `75💎` • `7s` | `160 HP` / `140` | `22 Energy` (`40px` / `0.8s`) | Kiếm sĩ Plasma cơ động cao, áp sát chém năng lượng tầm gần. |
+| 🎯 **Marksman // Rifleman** | Barracks (Mặc định) | `100💎 20⚡` • `8s` | `120 HP` / `110` | `14 Physical` (`160px` / `1.1s`) | Xạ thủ tầm xa chủ lực đầu trận, hưởng lợi từ *Đạn Từ Tính*. |
+| 🛡️ **Vanguard // Shielder** | Barracks (*Energy Shielding*) | `150💎 50⚡` • `12s` | `320 HP` / `90` | `18 Physical` (`45px` / `1.2s`) | Kháng đa hệ cao (`40–50%`); tự tái tạo lá chắn **100 Shield** mỗi `5s`. |
+| ⚡ **Siege // Laser Marksman** | Barracks (*Focused Laser*) | `175💎 100⚡` • `15s` | `110 HP` / `95` | `1+ Energy` (`220px` / `0.2s`) | Chiếu Laser liên tục mỗi `0.2s`, cộng dồn sát thương khi khóa mục tiêu. |
+| 🚀 **Dark Tech // Rocketeer** | Barracks (*Dark Matter Rockets*) | `160💎 80⚡` • `14s` | `140 HP` / `95` | `50 Explosive` (`200px` / `1.5s`) | Bắn Rocket nổ lan AoE `50px`, khắc chế đội hình co cụm. |
+| 🗡️ **Celestial // Swordmaster** | Barracks (*Celestial Flying Swords*) | `180💎 90⚡` • `15s` | `170 HP` / `130` | `40 Arcane` (`140px` / `0.1s`) | Tích trữ tối đa **7 phi kiếm** (hồi `1 kiếm/s`), phóng liên thanh. |
+| 💀 **Void // Shadow Warlock** | Barracks (*Void Cataclysm*) | `200💎 120⚡` • `16s` | `135 HP` / `100` | `5% Max HP/s` (`125px` / `2.0s`) | Triệu hồi pháp trận bán kính `75px` tồn tại `5s`, đốt `% Max HP/s` Arcane AoE. |
+| 🦣 **Behemoth // Titan** | Barracks (*Behemoth Mutation*) | `250💎 100⚡` • `20s` | `650 HP` / `60` | `40 Physical` (`55px` / `1.5s`) | Cự thú siêu chống chịu (`50% Kháng Vật Lý`), dậm chấn động AoE `35px`. |
+| 🦗 **Swarm // Acid Baneling** | Barracks (*Acid Banelings*) | `60💎 30⚡` • `6s` | `100 HP` / `160` | `90 Explosive` (`25px` / `0.5s`) | Bọ cảm tử nổ axit AoE `70px`, **gây x2 sát thương lên công trình**. |
+| 👑 **Swarm // Brood Queen** | Barracks (*Chuyên hóa Quái vật*) | `280💎 180⚡` • `18s` | `420 HP` / `85` | Không tấn công trực tiếp | Liên tục đẻ miễn phí `Acid Baneling` mỗi `12s` (nhanh hơn khi nâng cấp). |
+
+### 6 Cấp Tiến hóa & Đột phá Chuyên hóa (Khi mở khóa toàn bộ 19 công nghệ cơ bản & chọn nhánh)
+- **Đột phá Cảnh giới Kiếm Tiên (Nhánh Ma thuật — `40%` xác suất khi diệt địch)**:
+  `TaoistSwordmaster` $\to$ **Nguyên Anh (`Nascent Soul`, 210 HP, 8 kiếm)** $\to$ **Hóa Thần (`Spirit Severing`, 260 HP, 9 kiếm)** $\to$ **Độ Kiếp (`Tribulation`, 320 HP, 10 kiếm)** — tăng tốc hồi kiếm (`1 ➔ 4/s`) và tỉ lệ thu hồi phi kiếm (`0% ➔ 50%`).
+- **Thăng cấp Pháp Sư (Nhánh Ma thuật — `30%` / `25%` xác suất khi diệt địch)**:
+  `VoidWarlock` $\to$ **Cấm Chú Pháp Sư (`Forbidden Warlock`, 240 HP)** (niệm `2s` nổ tức thì `50% Max HP` + đốt `10%/s` bán kính `125px`) $\to$ **Hiền Giả (`Sage`, 340 HP)** (thi triển Cấm Chú tức thì, bán kính `140px`, đốt `12%/s`).
+- **Biến dị Cự Thần (Nhánh Quái vật — `25%` tỉ lệ khi huấn luyện `BehemothTitan`)**:
+  **Siêu Titan (`Apex // Super Titan`, 1400 HP)**: Giới hạn sát thương nhận vào tối đa **5% Max HP mỗi đòn**, tự dậm chấn động AoE `80px` khi di chuyển và tấn công.
 
 ---
 
-## 🏢 Hệ thống 6 Công trình Blueprint (Buildings)
+## 🏢 Hệ thống Công trình Blueprint (8 `BuildingType`)
 
-- 🏛️ **HQ Command Center** (`400💎` • `15s` • `2000 HP`): Trung tâm chỉ huy đầu não. Đào tạo `Engineer`, điểm trả khoáng sản, cung cấp `+10 Supply` và tích hợp pháo phòng vệ (`100 DMG`, tầm bắn `250px`).
-- 📦 **Supply Depot** (`100💎` • `8s` • `800 HP`): Trạm tiếp vận hậu cần, mở rộng giới hạn dân số thêm `+8 Supply`.
-- 🔋 **Power Reactor** (`120💎` • `10s` • `700 HP`): Lò phản ứng lượng tử, tự động sản sinh `+8⚡ Năng lượng / giây`.
-- ⛺ **Barracks** (`150💎` • `12s` • `1200 HP`): Doanh trại quân sự huấn luyện toàn bộ 9 binh chủng chiến đấu, hỗ trợ đặt điểm tập kết (`Rally Point`).
-- 🗼 **Turret Tower** (`125💎 50⚡` • `10s` • `900 HP`): Tháp pháo phòng thủ kiên cố (`85% Kháng Vật Lý`), bắn đạn năng lượng `25 DMG` ở tầm `250px` (chuyển sang bắn đạn nổ AoE `40px` khi có công nghệ Rocket).
-- ⚡ **Energy Converter** (`150💎 50⚡` • `12s` • `850 HP`): Trạm chuyển hóa vật chất, tự động quy đổi `100⚡ ➔ 50💎` mỗi giây khi tổng năng lượng vượt mốc `1000⚡`.
-
----
-
-## 🔬 Cây Công Nghệ 4 Nhánh Nghiên Cứu Song Song (`[T]`)
-
-Người chơi có thể **nghiên cứu đồng thời nhiều công nghệ** thuộc 4 nhánh độc lập và đánh dấu sao `[★]` để đưa vào hàng đợi ưu tiên cho Auto-Play:
-
-1. **Nhánh Khoa học (Science)**:
-   - *Tụ Quang Lượng Tử (Focused Laser)*: Mở khóa `Laser Marksman` & `+25%` sát thương Năng lượng toàn quân.
-   - *Khiên Lượng Tử (Energy Shielding)*: Mở khóa `Vanguard` & `+40%` Kháng Năng lượng toàn quân.
-   - *Bệ Phóng Rocket (Dark Matter Rockets)*: Mở khóa `Dark Rocketeer` & nâng cấp `Turret Tower` bắn đạn nổ AoE `40px`.
-   - *Khung Titan (Titan Alloy Plating)*: Tăng `+35%` Kháng Vật lý toàn quân và `+30%` Máu toàn bộ công trình.
-2. **Nhánh Ma thuật (Magic)**:
-   - *Ngự Kiếm Thuật (Celestial Flying Swords)*: Mở khóa `Taoist Swordmaster`.
-   - *Kim Cang Hộ Thể (Golden Bell Shield)*: Tăng `+40%` Kháng Ma thuật/Năng lượng và tự hồi `+3 HP/giây` cho toàn quân.
-   - *Chú Ấn Ăn Mòn (Corrosive Curse)*: Đòn đánh của toàn quân bào mòn vĩnh viễn chỉ số Kháng của mục tiêu trúng đòn.
-   - *Bộc Phá Hư Không (Void Cataclysm)*: Mở khóa `Void Warlock`.
-3. **Nhánh Quái vật (Monster)**:
-   - *Vảy Cổ Đại (Primeval Scales)*: Tăng `+35%` Kháng Vật lý và `+20%` Máu tối đa toàn quân.
-   - *Biến Dị Khổng Lồ (Behemoth Mutation)*: Mở khóa `Behemoth Titan`.
-   - *Bọ Độc Axit (Acid Banelings)*: Mở khóa `Acid Baneling`.
-   - *Bầy Đàn Phân Hạch (Hive Proliferation)*: Giảm `-35%` chi phí và thời gian huấn luyện toàn bộ binh chủng, đồng thời tăng tốc chạy.
-4. **Nhánh Kinh tế & Phụ trợ (Logistics)**:
-   - *Khoan Quang Học (Optical Drills)*: Tăng tốc độ đào và sức chứa khoáng sản của `Engineer` (`10 ➔ 15`).
-   - *Lò Phản Ứng Siêu Nạp (Overcharged Reactors)*: Tăng `+50%` sản lượng điện của `Power Reactor`.
-   - *Bản Vẽ Gia Cố (Fortified Blueprints)*: Tăng `+30%` Máu công trình và tốc độ xây dựng.
-   - *Đạn Từ Tính (Magnetic Rounds)*: Tăng tầm bắn cho `Rifleman` và `Turret Tower`.
-   - *Động Cơ Tăng Tốc (Exo Boosters)*: Tăng `+20%` tốc độ di chuyển toàn quân.
-   - *Kích Nạp Quá Tải (Overload Strike)*: Tăng `+66%` tốc độ bắn cho `Turret Tower` và `HQ Command Center`.
+- 🏛️ **HQ Command Center** (`400💎` • `15s` • `2000 HP`): Trung tâm chỉ huy đầu não. Huấn luyện `Engineer`, điểm trả quặng, phạm vi lãnh thổ `550px` và pháo phòng vệ (`100 Physical DMG`, tầm `250px`).
+- 📦 **Supply Depot** (`100💎` • `8s` • `800 HP`): Trạm tiếp vận hậu cần, tăng `+8 Supply`.
+- 🔋 **Power Reactor** (`120💎` • `10s` • `700 HP`): Lò phản ứng sản sinh `+8⚡/s`.
+- ⛺ **Barracks** (`150💎` • `12s` • `1200 HP`): Doanh trại huấn luyện toàn bộ binh chủng chiến đấu, hỗ trợ đặt điểm tập kết (`Rally Point`).
+- 🗼 **Turret Tower** (`125💎 50⚡` • `10s` • `900 HP`): Tháp pháo phòng thủ (`85% Kháng Vật Lý`), bắn tia Energy `25 DMG` tầm `250px` (chuyển sang đạn Explosive AoE khi có *Dark Matter Rockets*).
+- ⚡ **Energy Converter** (`150💎 50⚡` • `12s` • `850 HP`): Tự động quy đổi `30⚡ ➔ 10💎` mỗi giây khi tổng năng lượng vượt mốc `1000⚡`.
+- 🚀 **Orbital // Warship** (*Chuyên hóa Khoa học*, `500💎 350⚡` • `25s` • `2400 HP` • Tốc độ `60`): Chiến hạm di động bắn Rocket (`65 Explosive`, AoE `55px`, tầm `280px`) và tự triệu hồi miễn phí đội quân Khoa học (`2 Vanguard`, `2 LaserMarksman`, `2 DarkRocketeer`) mỗi `25s`.
+- 🔦 **Prism // Laser Artillery** (*Chuyên hóa Khoa học*, `320💎 220⚡` • `18s` • `1100 HP` • Tốc độ `80`): Xe pháo Laser di động có **300 Shield** (hồi mỗi `5s`), chiếu tia Laser cộng dồn sát thương ở tầm `260px`.
 
 ---
 
-## 🤖 Hệ thống Lập trình Auto-Play (`[B]`) & AI Học Tăng Cường Sâu (Deep RL)
+## 🔬 Cây Công Nghệ 4 Nhánh & Chuyên Hóa Tối Thượng (`[T]`)
 
-### 1. Tự động hóa Auto-Play & Tuyến Phòng Thủ Tháp Canh
-- **Vòng lặp Sản xuất & Vòng lặp Quân sự (Loop Cards Engine)**: Thiết lập chuỗi thẻ lệnh theo cấu trúc `ĐIỀU KIỆN (If) ➔ HÀNH ĐỘNG (Then)` (ví dụ: tự động xin thợ mỏ, tự xây trạm tiếp vận khi sát trần dân số, tự nghiên cứu công nghệ gắn sao `[★]`, tự động phát lệnh tổng tấn công khi gom đủ quy mô quân đoàn).
-- **Tuyến Phòng Thủ Tháp Canh (Turret Defense Line)**: Kéo chọn đoạn thẳng phòng ngự từ điểm A đến điểm B trực tiếp trên bản đồ; hệ thống tự động tính toán vector và rải từ 1 đến 3 hàng `Turret Tower` bảo vệ yết hầu căn cứ.
+Người chơi có thể **nghiên cứu đồng thời tối đa 4 công nghệ** (1 công nghệ mỗi nhánh) và gắn sao `[★]` để đưa vào hàng đợi ưu tiên cho Auto-Play:
 
-### 2. Kiến trúc Não bộ Deep Dual-Head MLP & Huấn luyện GPU CUDA (`train_bot`)
+- **19 Công nghệ Cơ bản** trải đều trên 4 nhánh:
+  - **Khoa học (`Science`, 4)**: *Tụ Quang Lượng Tử*, *Khiên Lượng Tử Phản Xạ*, *Bệ Phóng Rocket Hắc Ám*, *Khung Xương Titan Cường Lực*.
+  - **Ma thuật (`Magic`, 4)**: *Ngự Kiếm Thuật Chân Khí*, *Kim Cang Hộ Thể Linh Quang*, *Hắc Ám Chú Ấn Ăn Mòn*, *Bộc Phá Hư Không*.
+  - **Quái vật (`Monster`, 4)**: *Vảy Cổ Đại Hóa Đá*, *Biến Dị Khổng Lồ*, *Bọ Độc Axit*, *Bầy Đàn Phân Hạch*.
+  - **Kinh tế & Hậu cần (`Logistics`, 7)**: *Khoan Quang Học*, *Lò Phản Ứng Siêu Nạp*, *Bản Vẽ Gia Cố*, *Kích Nạp Quá Tải*, *Đạn Từ Tính*, *Động Cơ Tăng Tốc*, *Siêu Nhiệt Kiếm Plasma*.
+- **15 Công nghệ Mở rộng Sau Chuyên hóa**: Khi nghiên cứu xong toàn bộ 19 công nghệ cơ bản, người chơi chọn 1 trong 3 hướng chuyên hóa (**Khoa học** +5 công nghệ, **Ma thuật** +4 công nghệ, hoặc **Quái vật** +6 công nghệ) — tổng cộng **34 công nghệ**.
+
+---
+
+## 🤖 Hệ thống Auto-Play (`[B]`) & AI Học Tăng Cường Sâu (Deep RL)
+
+### 1. Auto-Play Loop Cards & Tuyến Tháp Canh (`TurretDefenseModal`)
+- **Loop Cards Engine (`rust-engine/src/autoplay/`)**: Thiết lập chuỗi thẻ `ĐIỀU KIỆN (If) ➔ HÀNH ĐỘNG (Then)` song song cho Vòng lặp Sản xuất và Vòng lặp Quân sự (tự mua thợ mỏ, xây Depot/Reactor/Converter, nghiên cứu công nghệ ưu tiên `[★]`, chọn hướng chuyên hóa, phát động tấn công theo đội hình).
+- **Tuyến Phòng Thủ Tháp Canh**: Vẽ trực tiếp đoạn thẳng A–B trên bản đồ chiến thuật trong modal; tùy chỉnh khoảng cách tháp (`spacing`), số hàng (`1–3 rows`) và khoảng cách giữa các hàng (`row_spacing`).
+
+### 2. Não bộ Deep Dual-Head MLP & Huấn luyện GPU CUDA (`train_bot`)
 - **Mô hình Hợp nhất Duy nhất (`assets/rl_model.json`)**:
-  - **64 Chiều Đầu Vào (`STATE_DIM = 64`)**: Mã hóa toàn diện trạng thái vĩ mô/vi mô, lưu lượng kinh tế, tỷ lệ chuyển hóa năng lượng, tiến độ công nghệ, tương quan lực lượng và kịch bản trận đấu (`1v1`, `2v2`, `3v3`, `4v4`, `2v2v2`, `8-FFA`).
-  - **2 Tầng Ẩn Sâu (768 Neurons)**: `Layer 1 (512 neurons)` + `Layer 2 (256 neurons)` với hàm kích hoạt LeakyReLU ($\alpha = 0.01$), tổng cộng **170,005 tham số (weights & biases)**.
-  - **Đầu ra Kép (Dual-Head)**: Dự đoán đồng thời Q-values cho **15 Hành động chiến lược** và **6 Đội hình tác chiến**.
-- **Tăng tốc Phần cứng NVIDIA CUDA & Đa luồng CPU**:
-  - Tích hợp nhân CUDA C++ (`rust-engine/src/cuda/rl_kernel.cu`) với **Persistent GPU VRAM Buffer**, thực thi Mini-Batch Experience Replay, Forward/Backpropagation và chuẩn hóa Gradient trực tiếp trên GPU (tự động fallback sang CPU nếu máy không có CUDA).
-  - Giả lập chiến trường song song trên nhiều luồng CPU (`worker threads`) giúp tăng tốc độ thu thập kinh nghiệm gấp nhiều lần.
-- **Giáo trình Huấn luyện Đa tầng (Curriculum & Self-Play)**:
-  - **Vòng 1 (7 ván đầu mỗi kịch bản)**: Bot lần lượt đối đầu với đủ **7 Archetype Auto Chuyên sâu** (*Science Laser & Rocket Siege*, *Magic Sword & Void Cataclysm*, *Monster Swarm & Behemoth Titan*, *Bio Infantry Blitz Rush*, *Macro Eco & Multi-row Fortress*, *Combined Titan, Artillery & Void Mage*, *Omni-Tech Grandmaster*) có khả năng tự động chuyển dịch cơ cấu quân theo công nghệ giữa trận.
-  - **Từ ván 8 trở đi**: Tự động ngắt Auto mẫu, chuyển hoàn toàn sang **Bot-vs-Bot Self-Play** kết hợp **Champion Pool** để các thế hệ AI tự đối kháng và tiến hóa chiến thuật.
+  - **64 Chiều Đầu Vào (`STATE_DIM = 64`)**: Mã hóa kinh tế, dòng chảy năng lượng/chuyển hóa, tiến độ 19+15 công nghệ & chuyên hóa, cơ cấu quân lực đồng minh/đối phương và mức đe dọa căn cứ.
+  - **2 Tầng Ẩn Sâu**: `512` neurons + `256` neurons (LeakyReLU $\alpha = 0.01$), tổng cộng **170,005 tham số**.
+  - **Đầu ra Kép (Dual-Head)**: Dự đoán đồng thời Q-values cho **15 Hành động chiến lược** và **6 Đội hình tác chiến** (`Line`, `Wedge`, `Box`, `Scatter`, `Circle`, `Column`).
+- **Tăng tốc CUDA & Self-Play**:
+  - Kernel CUDA C++ (`rust-engine/src/cuda/rl_kernel.cu`) giữ Persistent VRAM Buffer cho Experience Replay & Backpropagation trên GPU (tự động fallback sang CPU nếu máy không có CUDA).
+  - Huấn luyện **100% Bot-vs-Bot Self-Play** kết hợp **Champion Pool** và **Multi-Agent Experience Sharing** trên cả 6 kịch bản (`1v1`, `2v2`, `3v3`, `4v4`, `2v2v2`, `8-FFA`), kèm vòng đấu Evaluation Benchmark cuối đợt.
 
 ---
 
@@ -119,78 +116,78 @@ Người chơi có thể **nghiên cứu đồng thời nhiều công nghệ** t
 
 | Thao tác / Phím tắt | Chức năng |
 | :--- | :--- |
-| **Kéo Chuột Trái** | Quét hộp chọn (Box Selection) nhiều đơn vị quân hoặc click chọn công trình. |
-| **Chuột Phải** | Di chuyển / Tấn công mục tiêu / Giao thợ mỏ khai thác quặng / Đặt điểm tập kết (`Rally Point`). |
-| **Chuột Phải (trên Command Card)** | Hủy đơn vị đang chờ trong hàng đợi sản xuất và hoàn lại 100% tài nguyên. |
-| **Phím `A` + Chuột Trái** | **Attack-Move**: Hành quân chiến đấu, tự động tấn công mọi kẻ địch bắt gặp trên đường đi. |
-| **Phím `F`** | Chuyển đổi luân phiên 6 Đội hình (`Line`, `Wedge`, `Box`, `Scatter`, `Circle`, `Column`). |
-| **Phím `T`** | Mở / Đóng sơ đồ **Cây Công Nghệ (Tech Tree)**. |
-| **Phím `B`** | Mở / Đóng bảng lập trình **Tự Động Hóa (Auto-Play)**. |
-| **Phím `H`** | Mở / Đóng **Cẩm Nang Chiến Thuật (Game Guide)**. |
-| **Phím `Space`** | Tạm dừng (`Pause`) hoặc Tiếp tục trận đấu theo thời gian thực. |
-| **Phím `ESC`** | Mở bảng **Cài Đặt (Settings)** / Đóng hộp thoại đang mở / Hủy thao tác đặt móng nhà. |
-| **Phím `F3` hoặc `~`** | Bật / Tắt bảng giám sát hiệu năng thời gian thực (`FPS`, `Sim ms`, `Render ms`). |
-| **Con lăn Chuột** | Phóng to / Thu nhỏ góc nhìn camera chiến trường (`Zoom 0.5x – 2.0x`). |
-
-*(Lưu ý: Bạn có thể bật/tắt chế độ **Tự động tạm dừng trận đấu khi mở bảng (Auto-Pause on Modal)** ngay trong phần Cài đặt `[ESC]`).*
+| **Kéo / Click Chuột Trái** | Quét hộp chọn nhiều đơn vị, chọn đơn vị/công trình, hoặc click mỏ quặng khi đang chọn `Engineer`. |
+| **Chuột Phải** | Di chuyển / Tấn công / Khai thác quặng / Đặt điểm tập kết (`Rally Point`) / Hủy đặt móng nhà. |
+| **Chuột Phải (trên Command Card)** | Hủy bớt đơn vị trong hàng đợi sản xuất và hoàn lại `100%` tài nguyên. |
+| **`W` `A` `S` `D` / Mũi tên / Rìa màn hình** | Di chuyển góc nhìn camera trên bản đồ. |
+| **`A` + Chuột Trái** | **Attack-Move**: Hành quân tấn công mọi kẻ địch trên đường đi. |
+| **`C`** | Đặt móng nhanh `HQ Command Center` (khi đang chọn `Engineer`). |
+| **`F`** | Chuyển đổi luân phiên 6 Đội hình (`Line`, `Wedge`, `Box`, `Scatter`, `Circle`, `Column`). |
+| **`T`** | Mở / Đóng **Cây Công Nghệ (Tech Tree)**. |
+| **`B`** | Mở / Đóng bảng lập trình **Tự Động Hóa (Auto-Play)**. |
+| **`H`** | Mở / Đóng **Cẩm Nang Chiến Thuật (Guide)**. |
+| **`Space`** | Tạm dừng / Tiếp tục trận đấu. |
+| **`=` / `+` và `-`** | Tăng / Giảm tốc độ trận đấu (`1.0x` – `2.0x`, bước `0.25x`). |
+| **`ESC`** | Hủy Attack-Move / Hủy đặt móng / Đóng Modal hiện tại / Mở bảng **Cài Đặt (Settings)**. |
+| **`F3` hoặc `` ` `` / `~`** | Bật / Tắt bảng giám sát hiệu năng (`FPS`, `Sim ms`, `Render ms`). |
+| **Con lăn Chuột** | Thu phóng camera (`Zoom 0.5x – 2.0x`). |
 
 ---
 
-## 🛠️ Hướng dẫn Cài đặt & Phát triển
+## 🛠️ Hướng dẫn Cài đặt, Phát triển & Triển khai
 
 ### Yêu cầu môi trường
 - **Node.js** `>= 18` & **npm**
-- **Rust Toolchain** (`rustup`, `cargo`) với target `wasm32-unknown-unknown`:
+- **Rust Toolchain** (`rustup`, `cargo`) với target WASM & `wasm-bindgen-cli`:
   ```bash
   rustup target add wasm32-unknown-unknown
   cargo install wasm-bindgen-cli
   ```
-- *(Tùy chọn)* **NVIDIA CUDA Toolkit (`nvcc`)** nếu muốn tăng tốc huấn luyện AI bằng GPU.
+- *(Tùy chọn)* **NVIDIA CUDA Toolkit (`nvcc`)** để tăng tốc huấn luyện bot trên GPU.
 
-### 1. Cài đặt thư viện giao diện
+### Các lệnh phát triển chính
 ```bash
+# 1. Cài đặt dependencies frontend
 npm install
-```
 
-### 2. Biên dịch Rust Engine sang WebAssembly
-```bash
+# 2. Chạy unit tests của Rust Engine
+cargo test -p rust-engine
+
+# 3. Biên dịch Rust Engine sang WebAssembly (tạo src/wasm-pkg/)
 ./build-wasm.sh
-# Hoặc sử dụng npm script:
-npm run build:wasm
-```
+# hoặc: npm run build:wasm
 
-### 3. Khởi chạy máy chủ phát triển (Dev Server)
-```bash
+# 4. Chạy Dev Server (Vite)
 npm run dev
-```
-Truy cập trò chơi trên trình duyệt tại địa chỉ được Vite hiển thị (mặc định `http://localhost:5173`).
 
-### 4. Đóng gói bản Production
-```bash
+# 5. Kiểm tra TypeScript & Đóng gói Production
+npm run lint
 npm run build
 npm run preview
+
+# 6. Chạy thử / Triển khai lên Cloudflare Workers (qua wrangler.jsonc)
+npm run cf:dev
+npm run deploy
 ```
 
 ---
 
 ## 🧠 Hướng dẫn Huấn luyện AI Bot (`train_bot.sh`)
 
-Dự án cung cấp sẵn kịch bản huấn luyện đa luồng kết hợp GPU CUDA để cập nhật trọng số vào mô hình hợp nhất [`assets/rl_model.json`](file:///home/exblackhole/Desktop/Battefield%20Blueprint/assets/rl_model.json):
-
 ```bash
-# Cู pháp: ./train_bot.sh [EPISODES] [DT] [MAX_TIME] [THREADS] [RESUME]
+# Cú pháp vị trí: ./train_bot.sh [EPISODES] [DT] [MAX_TIME] [THREADS] [RESUME] [DRIVE_DIR]
 
-# 1. Chạy huấn luyện mặc định (128 ván, dt=0.25s, max_time=1800s, số luồng = CPU cores / 4, tiếp tục từ model cũ)
+# 1. Mặc định (128 ván/chế độ, dt=0.25s, max_time=1800s, threads = CPU_CORES/4, tiếp tục từ model cũ)
 ./train_bot.sh
 
-# 2. Tuỳ chỉnh số ván và giữ số luồng mặc định (truyền "null" vào vị trí THREADS)
-./train_bot.sh 256 0.25 1800 null
-
-# 3. Huấn luyện lại từ đầu (khởi tạo trọng số He/Xavier mới hoàn toàn)
+# 2. Huấn luyện lại từ đầu (khởi tạo trọng số He/Xavier mới)
 ./train_bot.sh 128 0.25 1800 null false
+
+# 3. Chạy riêng một chế độ qua binary Rust (1v1, 2v2, 3v3, 4v4, 2v2v2, ffa8)
+cd rust-engine && cargo run --release --bin train_bot -- --mode 1v1 --episodes 64 --resume
 ```
 
-Sau khi quá trình huấn luyện hoàn tất và ghi nhận trọng số mới vào `assets/rl_model.json`, hãy chạy lại `./build-wasm.sh` để nhúng bộ não AI mới nhất vào gói WebAssembly của trò chơi.
+Sau khi huấn luyện ghi đè vào [`assets/rl_model.json`](./assets/rl_model.json) và [`rust-engine/assets/rl_model.json`](./rust-engine/assets/rl_model.json), hãy chạy lại `./build-wasm.sh` để nhúng trọng số mới vào gói WebAssembly.
 
 ---
 
@@ -199,43 +196,44 @@ Sau khi quá trình huấn luyện hoàn tất và ghi nhận trọng số mới
 ```text
 ├── assets/
 │   └── rl_model.json              # Trọng số mạng Neural 170,005 tham số hợp nhất
-├── rust-engine/                   # Core RTS Engine & AI Trainer viết bằng Rust
-│   ├── src/
-│   │   ├── ai/                    # Trích xuất trạng thái 64 chiều, Reward Shaping, Macro & Reflexes
-│   │   ├── autoplay/              # Bộ thực thi thẻ lệnh Auto-Play, Tuyến tháp canh & 7 Archetypes
-│   │   ├── bin/train_bot.rs       # Trình huấn luyện Headless đa luồng & Self-Play
-│   │   ├── config/                # Thông số cân bằng đơn vị, công trình, công nghệ, kinh tế
-│   │   ├── cuda/rl_kernel.cu      # Nhân CUDA C++ tăng tốc huấn luyện MLP trên GPU
-│   │   ├── renderer/              # Pipeline đồ họa WebGPU/WebGL2 (wgpu) & Multi-Canvas HUD
-│   │   ├── simulation/            # Vòng lặp mô phỏng vật lý, kinh tế, chiến đấu, sương mù
-│   │   ├── engine.rs              # Quản lý trạng thái GameEngine trung tâm
-│   │   └── rl.rs                  # Kiến trúc mạng Deep Dual-Head MLP (RlBrain)
-│   └── build.rs                   # Tự động phát hiện và biên dịch CUDA kernel (nếu có nvcc)
+├── rust-engine/                   # Lõi RTS Engine & RL Trainer viết bằng Rust 2021
+│   ├── assets/rl_model.json       # Bản đồng bộ được nhúng trực tiếp vào WASM qua include_str!
+│   ├── build.rs                   # Tự động phát hiện và biên dịch CUDA kernel (nếu có nvcc)
+│   └── src/
+│       ├── ai/                    # Trích xuất state 64D, Reward Shaping, Macro Ops & Reflexes
+│       ├── autoplay/              # Loop Cards Engine, Tuyến tháp canh & 7 Archetypes
+│       ├── bin/train_bot.rs       # Trình huấn luyện Headless đa luồng & Self-Play
+│       ├── config/                # Hằng số (constants.rs), types.rs, chỉ số mặc định (defaults.rs)
+│       ├── cuda/rl_kernel.cu      # Nhân CUDA C++ tăng tốc huấn luyện MLP trên GPU
+│       ├── renderer/              # Pipeline WebGPU/WebGL2 (wgpu), GPU Cache Atlas & Canvas 2D HUD
+│       ├── simulation/            # Combat, Economy, Units, Buildings, Commands, Input & Tests
+│       ├── bridge.rs              # Giao thức ReactToEngineCommand & EngineToReactEvent
+│       ├── components.rs          # ECS structs: 17 UnitType, 8 BuildingType, Projectile, MagicCircle...
+│       ├── engine.rs              # GameEngine & SimScratchpad (Zero-Allocation)
+│       ├── lib.rs                 # wasm-bindgen exports (engine_sim_step, engine_render_frame...)
+│       └── rl.rs                  # Mạng Deep Dual-Head MLP (RlBrain)
 ├── src/                           # Giao diện React 19 + TypeScript + Tailwind CSS
-│   ├── audio/soundEngine.ts       # Bộ tổng hợp âm thanh Web Audio API Procedural Synth
-│   ├── bridge/wasmBridge.ts       # Cầu nối giao tiếp 2 chiều giữa React và Rust Wasm
-│   └── components/                # MainMenu, TechTreeModal, AutoPlayModal, GuideModal, SettingsModal...
-├── build-wasm.sh                  # Script biên dịch Rust sang gói WebAssembly (src/wasm-pkg)
-├── train_bot.sh                   # Script khởi chạy huấn luyện AI trên GPU/CPU
-├── .cursorrules                   # Quy chuẩn kỹ thuật cho Cursor / Windsurf / AI IDEs
+│   ├── audio/soundEngine.ts       # Bộ tổng hợp âm thanh Web Audio API Procedural Synth (14 presets)
+│   ├── bridge/wasmBridge.ts       # Cầu nối TypeScript <-> Rust Wasm
+│   ├── components/                # MainMenu, TechTreeModal, AutoPlayModal, TurretDefenseModal, Guide, Settings...
+│   ├── utils/screenRefreshRate.ts # Tự động phát hiện tần số quét màn hình cho V-Sync
+│   └── App.tsx                    # Điều phối 2 vòng lặp tách rời, Multi-Canvas HUD, Hotkeys & Auto-Pause
+├── build-wasm.sh                  # Script biên dịch Rust sang WebAssembly (src/wasm-pkg/)
+├── train_bot.sh                   # Script huấn luyện Deep RL Bot
+├── wrangler.jsonc                 # Cấu hình Cloudflare Workers Static Assets (./dist)
+├── .cursorrules                   # Quy chuẩn kỹ thuật nhanh cho AI IDE
 ├── AGENTS.md                      # Đặc tả hệ thống chuẩn cho AI Coding Agents
-├── AGENT_RULES.md                 # Quy tắc & Kỷ luật Kỹ thuật Tuyệt đối Dành cho Agent
-├── AGENT_GUIDE.md                 # Cẩm nang Vận hành chuẩn (7 SOPs) cho Agent
-└── .agent/skills/                 # Danh mục 4 Agent Skills chuyên sâu của dự án
+├── AGENT_RULES.md                 # Quy tắc & Kỷ luật Kỹ thuật Tuyệt đối
+├── AGENT_GUIDE.md                 # Cẩm nang 7 SOPs vận hành chuẩn cho Agent
+└── .agent/skills/                 # 4 Agent Skills chuyên sâu của dự án
 ```
 
 ---
 
 ## 🤖 Tài liệu Dành Cho AI Coding Agents
 
-Dự án cung cấp bộ quy chuẩn và kỹ năng chuẩn hóa dành riêng cho AI Agents:
-- **[.cursorrules](./.cursorrules)**: Quy chuẩn tức thời cho Cursor, Windsurf và các agent IDE.
-- **[AGENTS.md](./AGENTS.md)**: Tổng quan kiến trúc và 5 nguyên tắc bất biến cho agent.
-- **[AGENT_RULES.md](./AGENT_RULES.md)**: Chi tiết kỷ luật hiệu năng (Zero-Allocation), ma trận cân bằng và các điều cấm kỵ.
-- **[AGENT_GUIDE.md](./AGENT_GUIDE.md)**: Cẩm nang 7 quy trình vận hành tiêu chuẩn (SOP 1 đến SOP 7) và checklist kiểm thử.
-- **[.agent/skills/](./.agent/skills/README.md)**: 4 kỹ năng module hóa:
-  - `rust-wasm-pipeline`: Mô phỏng Rust ECS, Spatial Grid, kiểm thử và build WASM.
-  - `gameplay-balancing-rl`: Cân bằng RTS, Auto-Play Loop và huấn luyện Deep RL GPU.
-  - `procedural-render-audio`: Đồ họa vector thủ tục và tổng hợp âm thanh Web Audio API.
-  - `react-blueprint-ui`: Giao diện React 19 Tactical Blueprint Neon và Multi-Canvas HUD.
-
+- **[.cursorrules](./.cursorrules)**: Quy chuẩn tức thời cho AI IDE.
+- **[AGENTS.md](./AGENTS.md)**: Tổng quan kiến trúc và 5 nguyên tắc bất di bất dịch.
+- **[AGENT_RULES.md](./AGENT_RULES.md)**: Chi tiết kỷ luật Zero-Allocation, giao thức Bridge thực tế, ma trận cân bằng và điều cấm kỵ.
+- **[AGENT_GUIDE.md](./AGENT_GUIDE.md)**: 7 quy trình vận hành tiêu chuẩn (SOP 1–7) và checklist xác minh.
+- **[.agent/skills/](./.agent/skills/README.md)**: 4 kỹ năng chuyên biệt (`rust-wasm-pipeline`, `gameplay-balancing-rl`, `procedural-render-audio`, `react-blueprint-ui`).

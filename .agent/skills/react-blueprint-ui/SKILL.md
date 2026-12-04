@@ -1,76 +1,65 @@
 ---
 name: react-blueprint-ui
-description: "Quy trình thiết kế và phát triển giao diện React 19 + Tailwind CSS phong cách Blueprint Tactical Neon, multi-canvas HUD overlay, Minimap, Selection Panel, Command Card, Modals và cơ chế Auto-Pause."
+description: "Quy trình phát triển giao diện React 19 + TypeScript + Tailwind CSS phong cách Blueprint Tactical Neon, 6-canvas Multi-Canvas HUD, Frame Pacing (screenRefreshRate.ts), Modals (MainMenu, TechTree, AutoPlay, TurretDefense, Settings, Guide, GameOver, Confirm), Auto-Pause và phím tắt."
 ---
 
 # SKILL: React Blueprint UI (Battlefield Blueprint)
 
-Kỹ năng này hướng dẫn Agent cách xây dựng, tạo kiểu và tích hợp các thành phần giao diện người dùng (UI) trong dự án Battlefield Blueprint bằng **React 19 + TypeScript + Tailwind CSS**.
+Kỹ năng này hướng dẫn Agent xây dựng và bảo trì lớp giao diện **React 19 + TypeScript + Tailwind CSS** trong **Battlefield Blueprint**.
 
 ---
 
-## 1. Hệ Thống Kiến Trúc Giao Diện
+## 1. Hệ Thống Kiến Trúc Giao Diện 2 Lớp
 
-Giao diện bao gồm 2 lớp chính:
-1. **Lớp Multi-Canvas (Tầng Nền)**:
-   - Các phần tử tương tác tốc độ cao (Minimap, Command Card, Selection Box, Thanh tài nguyên đỉnh màn hình) được kết xuất qua canvas chuyên dụng quản lý bởi Wasm Engine.
-2. **Lớp React Overlay & Modals (Tầng Trên)**:
-   - Toàn bộ menu và hộp thoại quản lý chiến thuật nằm trong `src/components/`:
-     - `MainMenu.tsx`: Chọn kịch bản (1v1, 2v2, 3v3, 4v4, 2v2v2, 8-FFA), chọn phe, chỉnh AI.
-     - `TechTreeModal.tsx`: Sơ đồ 4 nhánh nghiên cứu công nghệ song song kèm tính năng ưu tiên Auto `[★]`.
-     - `AutoPlayModal.tsx`: Bộ soạn thảo chuỗi thẻ lệnh Loop Cards và cấu hình tuyến tháp canh.
-     - `TurretDefenseModal.tsx`: Giao diện kéo thả tuyến phòng thủ tháp canh.
-     - `GuideModal.tsx`: Cẩm nang chiến thuật và cẩm nang phím tắt.
-     - `SettingsModal.tsx`: Điều chỉnh âm lượng, độ phân giải, cờ Auto-Pause on Modal.
-     - `GameOverModal.tsx`: Bảng tổng kết chiến thắng/thất bại kèm chỉ số kinh tế.
+### Lớp 1: Multi-Canvas (6 thẻ `<canvas>` trong `src/App.tsx`)
+1. **World Canvas**: Toàn màn hình (`w-full h-full`), nhận toàn bộ sự kiện chuột/bánh xe chuột và dựng thế giới game bằng WebGPU/WebGL2 (hoặc Canvas 2D fallback).
+2. **Top Bar Canvas**: `100vw x 48px` (`top-0 left-0`, `pointer-events-none`).
+3. **Minimap Canvas**: `220 x 220px` (`bottom-[10px] left-[10px]`, khớp `MINIMAP_SIZE`).
+4. **Selection Panel Canvas**: `480 x 180px` (`bottom-[10px] left-1/2 -translate-x-1/2`, khớp `SELECTION_PANEL_*`).
+5. **Command Card Canvas**: `285 x 238px` (`bottom-[10px] right-[10px]`, khớp `COMMAND_CARD_*`).
+6. **Dynamic Overlay Canvas**: Toàn màn hình (`inset-0`), vẽ khung kéo chuột, con trỏ Attack-Move, chữ nổi và bảng Debug FPS.
+
+### Lớp 2: React Overlay & Modals (`src/components/`)
+- `MainMenu.tsx`: 8 slot người chơi, 6 preset (`1v1`, `2v2`, `3v3`, `4v4`, `3factions`, `ffa8`) + `custom`, 3 mức AI (`easy`, `normal`, `hard`).
+- `TechTreeModal.tsx`: 19 công nghệ cơ bản trên 4 nhánh (`science`, `magic`, `monster`, `logistics`) + chọn 1 trong 3 hướng chuyên hóa (`science`, `magic`, `monster`) + 15 công nghệ mở rộng + đánh dấu ưu tiên `[★]` cho Auto-Play.
+- `AutoPlayModal.tsx`: Bộ soạn thảo vòng lặp thẻ lệnh (`AutoLoop`, `AutoCard`, `AutoCondition`, `AutoAction`) và huy hiệu `AUTO RUNNING` ở góc trên phải khi trong trận.
+- `TurretDefenseModal.tsx`: Bản đồ 480x480 tương tác để kéo vẽ tuyến tháp canh `p1 -> p2`, chỉnh `spacing`, `rows`, `row_spacing`.
+- `SettingsModal.tsx`: Âm lượng, tốc độ camera, `autoPause`, `showGrid`, giới hạn FPS (`vsync`, `60`, `90`, `120`, `240`, `unlimited`), tốc độ game (`1.0x – 2.0x`), Restart & Back to Menu.
+- `GuideModal.tsx`: Cẩm nang đơn vị, công trình, ma trận sát thương và phím tắt.
+- `GameOverModal.tsx` & `ConfirmModal.tsx`: Tổng kết thắng/thua & hộp thoại xác nhận.
 
 ---
 
 ## 2. Ngôn Ngữ Thiết Kế: Blueprint Tactical Neon
 
-### Bảng màu chủ đạo:
-- Nền vũ trụ / Blueprint tối: `bg-slate-950` (`#030712`), `bg-slate-900/90` (`#0f172a`).
-- Đường viền kỹ thuật: `border-cyan-500/30`, `hover:border-cyan-400`.
-- Hiệu ứng phát sáng Neon Glow: `shadow-[0_0_15px_rgba(6,182,212,0.15)]`.
-- Màu nhấn hệ thống:
-  - Cyan (Công nghệ Khoa học & Năng lượng): `text-cyan-400`, `border-cyan-500`.
-  - Tím (Ma thuật Arcane): `text-purple-400`, `border-purple-500`.
-  - Cam Đỏ (Vũ khí Nổ Explosive / Cảnh báo): `text-orange-400`, `border-rose-500`.
-  - Vàng Kim (Vật lý & Khoáng sản): `text-amber-400`, `border-yellow-500`.
-  - Lục Emerald (Kinh tế & Dân số): `text-emerald-400`, `border-emerald-500`.
-
-### Kiểu chữ:
-- Tiêu đề & Chỉ số: `font-mono tracking-wider uppercase`.
-- Các nút bấm: Luôn viết hoa theo phong cách bản vẽ thiết kế (`CONFIRM`, `RESEARCH`, `ENGAGE`).
+- **Màu nền**: `bg-[#020813]`, `bg-[#030d1a]`, `bg-slate-950/90`.
+- **Viền & Neon Glow**: `border-cyan-500/70`, `hover:border-cyan-400`, `shadow-[0_0_15px_rgba(6,182,212,0.15)]`.
+- **Màu nhấn theo hệ**: Cyan/Sky (Khoa học / Năng lượng), Purple/Fuchsia (Ma thuật / Arcane), Orange/Rose (Nổ AoE / Cảnh báo), Amber/Yellow (Vật lý / Khoáng sản), Emerald (Kinh tế / Auto).
+- **Kiểu chữ**: `font-mono` cho nhãn, số liệu, phím tắt; icon từ `lucide-react`.
 
 ---
 
-## 3. Cơ Chế Auto-Pause On Modal
+## 3. Frame Pacing, Auto-Pause & Phím Tắt (`src/App.tsx`)
 
-Khi mở bất kỳ modal nào (`TechTree`, `AutoPlay`, `Guide`, `Settings`):
-1. Đọc thiết lập `autoPauseOnModal` từ `Settings`:
-   ```typescript
-   if (settings.autoPauseOnModal) {
-     wasmBridge.sendCommand({ type: 'Pause' });
-   }
-   ```
-2. Khi đóng modal:
-   ```typescript
-   if (settings.autoPauseOnModal) {
-     wasmBridge.sendCommand({ type: 'Resume' });
-   }
-   ```
+### Hai vòng lặp & Frame Pacing (`src/utils/screenRefreshRate.ts`)
+- Mô phỏng chạy qua `setInterval(..., 8)` gọi `wasmBridge.simStep(performance.now())`.
+- Render chạy độc lập qua `MessageChannel` / `requestAnimationFrame` / `setTimeout` với cơ chế anti-burst và `resolveEffectiveFps(settings.fpsLimit)` (chế độ `'vsync'` tự đo tần số quét thực tế của màn hình).
 
----
+### Cơ chế Auto-Pause On Modal
+Trong `src/App.tsx`, `isAnyPauseModalOpen = isTechTreeOpen || isGuideOpen || isSettingsOpen`:
+```typescript
+if (isAnyPauseModalOpen) {
+  if (settings.autoPause) {
+    wasmBridge.sendCommand({ type: 'SetPaused', paused: true });
+    wasAutoPausedRef.current = true;
+  }
+} else if (wasAutoPausedRef.current) {
+  wasmBridge.sendCommand({ type: 'SetPaused', paused: false });
+  wasAutoPausedRef.current = false;
+}
+```
 
-## 4. Xử Lý Phím Tắt Bàn Phím (Hotkeys)
-
-Tất cả phím tắt được gom tập trung tại `src/App.tsx`. Khi thêm phím tắt mới:
-1. Bỏ qua phím khi người dùng đang thao tác trong form:
-   ```typescript
-   if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) {
-     return;
-   }
-   ```
-2. Ngăn ngừa hành vi cuộn trang mặc định của trình duyệt với phím Space (`e.preventDefault()`).
-3. Gửi lệnh trực tiếp sang `wasmBridge` hoặc chuyển đổi state hiển thị modal tương ứng.
+### Phím tắt toàn cục (`src/App.tsx` & `rust-engine/src/simulation/input.rs`)
+- React xử lý trực tiếp: `KeyT` (Tech Tree), `KeyB` (Auto-Play), `KeyH` (Guide), `Escape` (đóng modal đang mở hoặc bật/tắt Settings).
+- Các phím còn lại chuyển qua `wasmBridge.onKeyDown(e.code)` vào Rust: `Space` (Pause/Resume), `KeyA` (Attack-Move), `KeyC` (xây Command Center khi chọn Engineer), `KeyF` (đổi đội hình), `Equal`/`Minus` (tốc độ `1.0x–2.0x`), `WASD`/Arrows (camera), `F3`/`Backquote` (debug FPS overlay).
+- Nếu bổ sung `<input>` hoặc `<textarea>` trong modal có thể mở khi nhấn phím tắt, nhớ chặn propagation hoặc bỏ qua khi đang focus vào phần tử nhập liệu.
