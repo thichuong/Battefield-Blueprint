@@ -104,9 +104,9 @@ export interface SpecializationConfig {
   forbidden_spell_duration: number;
   forbidden_spell_radius: number;
   swordmaster_breakthrough_chance: number;
-  swordmaster_damage_bonus_per_realm: number[];
   swordmaster_regen_per_realm: number[];
   swordmaster_max_swords_per_realm: number[];
+  swordmaster_sword_return_chance?: number[];
   super_titan_spawn_chance: number;
   super_titan_max_damage_pct: number;
   super_titan_tremor_interval: number;
@@ -163,9 +163,10 @@ export interface TechState {
   warship_rapid_deploy?: boolean;
   warship_heavy_ordnance?: boolean;
   warship_reinforced_hull?: boolean;
+  laser_artillery_rapid_assembly?: boolean;
+  turret_long_range_optics?: boolean;
   forbidden_awakening?: boolean;
-  forbidden_vitality?: boolean;
-  forbidden_quick_chant?: boolean;
+  mage_arcane_barrier?: boolean;
   swordmaster_enlightenment?: boolean;
   swordmaster_immortal_body?: boolean;
   apex_mutation_boost?: boolean;

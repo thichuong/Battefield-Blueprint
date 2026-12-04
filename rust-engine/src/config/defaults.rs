@@ -199,6 +199,90 @@ impl Default for GameConfig {
         );
 
         units.insert(
+            "SwordmasterNascentSoul".to_string(),
+            UnitStatsConfig {
+                name: "NASCENT SOUL // SWORDMASTER".to_string(),
+                short_name: "NASCENT".to_string(),
+                description:
+                    "Kiếm Tiên tu vi Nguyên Anh: hồi 2 kiếm/s (tối đa 8), uy lực phi kiếm mạnh hơn."
+                        .to_string(),
+                hp: 210.0,
+                speed: 135.0,
+                attack_range: 150.0,
+                attack_damage: 44.0,
+                attack_cooldown: 0.1,
+                damage_type: DamageType::Arcane,
+                aoe_radius: 12.0,
+                resistances: Resistances {
+                    physical: 0.20,
+                    energy: 0.40,
+                    explosive: 0.20,
+                    arcane: 0.55,
+                },
+                cost_minerals: 220.0,
+                cost_energy: 120.0,
+                training_time: 18.0,
+                percent_max_hp_dps: 0.0,
+            },
+        );
+
+        units.insert(
+            "SwordmasterSpiritSevering".to_string(),
+            UnitStatsConfig {
+                name: "SPIRIT SEVERING // SWORDMASTER".to_string(),
+                short_name: "SPIRIT".to_string(),
+                description:
+                    "Kiếm Tiên tu vi Hóa Thần: hồi 3 kiếm/s (tối đa 9), kiếm khí vàng xuyên giáp."
+                        .to_string(),
+                hp: 260.0,
+                speed: 142.0,
+                attack_range: 160.0,
+                attack_damage: 48.0,
+                attack_cooldown: 0.1,
+                damage_type: DamageType::Arcane,
+                aoe_radius: 14.0,
+                resistances: Resistances {
+                    physical: 0.25,
+                    energy: 0.45,
+                    explosive: 0.25,
+                    arcane: 0.65,
+                },
+                cost_minerals: 280.0,
+                cost_energy: 160.0,
+                training_time: 22.0,
+                percent_max_hp_dps: 0.0,
+            },
+        );
+
+        units.insert(
+            "SwordmasterTribulation".to_string(),
+            UnitStatsConfig {
+                name: "TRIBULATION // SWORDMASTER".to_string(),
+                short_name: "TRIB".to_string(),
+                description:
+                    "Kiếm Tiên tu vi Độ Kiếp: hồi 4 kiếm/s (tối đa 10), kiếm trận tối thượng."
+                        .to_string(),
+                hp: 320.0,
+                speed: 150.0,
+                attack_range: 175.0,
+                attack_damage: 52.0,
+                attack_cooldown: 0.1,
+                damage_type: DamageType::Arcane,
+                aoe_radius: 16.0,
+                resistances: Resistances {
+                    physical: 0.30,
+                    energy: 0.50,
+                    explosive: 0.30,
+                    arcane: 0.75,
+                },
+                cost_minerals: 360.0,
+                cost_energy: 220.0,
+                training_time: 26.0,
+                percent_max_hp_dps: 0.0,
+            },
+        );
+
+        units.insert(
             "VoidWarlock".to_string(),
             UnitStatsConfig {
                 name: "VOID // SHADOW WARLOCK".to_string(),
@@ -304,6 +388,34 @@ impl Default for GameConfig {
                 cost_energy: 220.0,
                 training_time: 24.0,
                 percent_max_hp_dps: 0.10,
+            },
+        );
+
+        units.insert(
+            "Sage".to_string(),
+            UnitStatsConfig {
+                name: "ASCENDED // SAGE".to_string(),
+                short_name: "SAGE".to_string(),
+                description:
+                    "Hiền Giả tối thượng thăng cấp từ Cấm Chú Pháp Sư. Thi triển Cấm Chú tức thì không cần niệm phép."
+                        .to_string(),
+                hp: 340.0,
+                speed: 112.0,
+                attack_range: 240.0,
+                attack_damage: 0.0,
+                attack_cooldown: 2.8,
+                damage_type: DamageType::Arcane,
+                aoe_radius: 140.0,
+                resistances: Resistances {
+                    physical: 0.25,
+                    energy: 0.45,
+                    explosive: 0.30,
+                    arcane: 0.75,
+                },
+                cost_minerals: 450.0,
+                cost_energy: 320.0,
+                training_time: 30.0,
+                percent_max_hp_dps: 0.12,
             },
         );
 
@@ -873,6 +985,26 @@ impl Default for GameConfig {
                 research_time: 22.0,
             },
         );
+        techs.insert(
+            "laser_artillery_rapid_assembly".to_string(),
+            TechItemConfig {
+                name: "Laser Artillery Rapid Assembly".to_string(),
+                branch: "science".to_string(),
+                cost_minerals: 320.0,
+                cost_energy: 280.0,
+                research_time: 18.0,
+            },
+        );
+        techs.insert(
+            "turret_long_range_optics".to_string(),
+            TechItemConfig {
+                name: "Turret Long-Range Optics".to_string(),
+                branch: "science".to_string(),
+                cost_minerals: 350.0,
+                cost_energy: 300.0,
+                research_time: 20.0,
+            },
+        );
 
         // Ma thuật (Magic)
         techs.insert(
@@ -886,23 +1018,13 @@ impl Default for GameConfig {
             },
         );
         techs.insert(
-            "forbidden_vitality".to_string(),
+            "mage_arcane_barrier".to_string(),
             TechItemConfig {
-                name: "Forbidden Vitality".to_string(),
+                name: "Mage Arcane Barrier".to_string(),
                 branch: "magic".to_string(),
                 cost_minerals: 360.0,
                 cost_energy: 320.0,
                 research_time: 22.0,
-            },
-        );
-        techs.insert(
-            "forbidden_quick_chant".to_string(),
-            TechItemConfig {
-                name: "Forbidden Quick Chant".to_string(),
-                branch: "magic".to_string(),
-                cost_minerals: 400.0,
-                cost_energy: 360.0,
-                research_time: 24.0,
             },
         );
         techs.insert(

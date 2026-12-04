@@ -68,6 +68,104 @@ pub fn apply_damage_to_building(b: &mut Building, taken: f32) -> f32 {
 }
 
 /// Thưởng tiến hóa hoặc tăng tu vi cho Pháp Sư / Kiếm Tiên khi hạ gục mục tiêu.
+fn evolve_mage_unit(
+    engine: &mut GameEngine,
+    u_idx: usize,
+    target_type: UnitType,
+    has_barrier: bool,
+    has_speed_boost: bool,
+    label: &str,
+    color_hex: &str,
+) {
+    let (new_hp, new_speed, new_range, new_cd, new_aoe, new_res, new_dps) = {
+        if let Some(cfg) = engine.config.get_unit(target_type) {
+            (
+                cfg.hp,
+                cfg.speed,
+                cfg.attack_range,
+                cfg.attack_cooldown,
+                cfg.aoe_radius,
+                cfg.resistances,
+                cfg.percent_max_hp_dps,
+            )
+        } else if target_type == UnitType::Sage {
+            (
+                340.0,
+                112.0,
+                240.0,
+                2.8,
+                140.0,
+                Resistances {
+                    physical: 0.25,
+                    energy: 0.45,
+                    explosive: 0.30,
+                    arcane: 0.75,
+                },
+                0.12,
+            )
+        } else {
+            (
+                240.0,
+                105.0,
+                210.0,
+                3.0,
+                125.0,
+                Resistances {
+                    physical: 0.20,
+                    energy: 0.35,
+                    explosive: 0.25,
+                    arcane: 0.65,
+                },
+                0.10,
+            )
+        }
+    };
+    let u = &mut engine.units[u_idx];
+    u.unit_type = target_type;
+    u.max_hp = new_hp.max(u.max_hp);
+    u.hp = u.max_hp;
+    let boosted_speed = if has_speed_boost {
+        new_speed * 1.25
+    } else {
+        new_speed
+    };
+    u.speed = boosted_speed.max(u.speed);
+    u.attack_range = new_range.max(u.attack_range);
+    u.attack_cooldown = new_cd;
+    u.aoe_radius = new_aoe;
+    u.resistances.physical = u.resistances.physical.max(new_res.physical);
+    u.resistances.energy = u.resistances.energy.max(new_res.energy);
+    u.resistances.explosive = u.resistances.explosive.max(new_res.explosive);
+    u.resistances.arcane = u.resistances.arcane.max(new_res.arcane);
+    u.percent_max_hp_dps = new_dps.max(u.percent_max_hp_dps);
+    if has_barrier {
+        u.max_shield = u.max_shield.max(120.0);
+        u.shield = u.max_shield;
+    }
+    u.cast_timer = 0.0;
+    u.cast_target = None;
+    let ux = u.x;
+    let uy = u.y;
+    if !engine.is_headless {
+        engine.spawn_particles(ux, uy, 18, color_hex, 125.0, 2.8, 0.5);
+        let ft_id = engine.alloc_id();
+        engine.floating_texts.push(FloatingText {
+            id: ft_id,
+            text: label.to_string(),
+            x: ux,
+            y: uy - 24.0,
+            color: color_hex.to_string(),
+            lifetime: 1.6,
+            max_lifetime: 1.6,
+        });
+        engine
+            .outgoing_events
+            .push(crate::bridge::EngineToReactEvent::PlaySound {
+                sound: "ascension".to_string(),
+            });
+    }
+}
+
 pub fn handle_magic_kill_triggers(engine: &mut GameEngine, killer_id: u32) {
     let spec_cfg = engine.config.specialization.clone();
     let idx = engine
@@ -82,7 +180,8 @@ pub fn handle_magic_kill_triggers(engine: &mut GameEngine, killer_id: u32) {
     let (
         chosen_spec,
         has_awakening,
-        has_vitality,
+        has_barrier,
+        has_speed_boost,
         has_enlightenment,
         has_immortal_body,
     ) = {
@@ -90,7 +189,8 @@ pub fn handle_magic_kill_triggers(engine: &mut GameEngine, killer_id: u32) {
         (
             t.chosen_specialization,
             t.forbidden_awakening,
-            t.forbidden_vitality,
+            t.mage_arcane_barrier,
+            t.exo_boosters || t.hive_proliferation,
             t.swordmaster_enlightenment,
             t.swordmaster_immortal_body,
         )
@@ -107,82 +207,81 @@ pub fn handle_magic_kill_triggers(engine: &mut GameEngine, killer_id: u32) {
             spec_cfg.forbidden_warlock_evolve_chance
         };
         if fastrand::f32() < evolve_chance {
-            let (new_hp, new_range, new_cd, new_aoe, new_res, new_dps) = {
-                if let Some(cfg) = engine.config.get_unit(UnitType::ForbiddenWarlock) {
-                    (
-                        cfg.hp,
-                        cfg.attack_range,
-                        cfg.attack_cooldown,
-                        cfg.aoe_radius,
-                        cfg.resistances,
-                        cfg.percent_max_hp_dps,
-                    )
-                } else {
-                    (
-                        240.0,
-                        210.0,
-                        3.0,
-                        125.0,
-                        Resistances {
-                            physical: 0.20,
-                            energy: 0.35,
-                            explosive: 0.25,
-                            arcane: 0.65,
-                        },
-                        0.10,
-                    )
-                }
-            };
-            let u = &mut engine.units[u_idx];
-            u.unit_type = UnitType::ForbiddenWarlock;
-            let vitality_mult = if has_vitality { 1.45 } else { 1.0 };
-            u.max_hp = (new_hp * vitality_mult).max(u.max_hp);
-            u.hp = u.max_hp;
-            u.attack_range = new_range;
-            u.attack_cooldown = new_cd;
-            u.aoe_radius = new_aoe;
-            u.resistances = new_res;
-            u.percent_max_hp_dps = new_dps;
-            u.cast_timer = 0.0;
-            u.cast_target = None;
-            let ux = u.x;
-            let uy = u.y;
-            if !engine.is_headless {
-                engine.spawn_particles(ux, uy, 16, "#c084fc", 120.0, 2.8, 0.5);
-                let ft_id = engine.alloc_id();
-                engine.floating_texts.push(FloatingText {
-                    id: ft_id,
-                    text: "TIẾN HÓA: CẤM CHÚ PHÁP SƯ!".to_string(),
-                    x: ux,
-                    y: uy - 24.0,
-                    color: "#e879f9".to_string(),
-                    lifetime: 1.6,
-                    max_lifetime: 1.6,
-                });
-                engine
-                    .outgoing_events
-                    .push(crate::bridge::EngineToReactEvent::PlaySound {
-                        sound: "ascension".to_string(),
-                    });
-            }
+            evolve_mage_unit(
+                engine,
+                u_idx,
+                UnitType::ForbiddenWarlock,
+                has_barrier,
+                has_speed_boost,
+                "TIẾN HÓA: CẤM CHÚ PHÁP SƯ!",
+                "#e879f9",
+            );
         }
-    } else if u_type == UnitType::TaoistSwordmaster {
-        let cur_realm = engine.units[u_idx].cultivation_realm;
+    } else if u_type == UnitType::ForbiddenWarlock {
+        let sage_chance = if has_awakening {
+            (spec_cfg.sage_evolve_chance + 0.30).min(0.95)
+        } else {
+            spec_cfg.sage_evolve_chance
+        };
+        if fastrand::f32() < sage_chance {
+            evolve_mage_unit(
+                engine,
+                u_idx,
+                UnitType::Sage,
+                has_barrier,
+                has_speed_boost,
+                "THĂNG CẤP: HIỀN GIẢ!",
+                "#38bdf8",
+            );
+        }
+    } else if let Some(next_swordmaster) = u_type.next_swordmaster_realm() {
         let breakthrough_chance = if has_enlightenment {
             (spec_cfg.swordmaster_breakthrough_chance + 0.25).min(0.95)
         } else {
             spec_cfg.swordmaster_breakthrough_chance
         };
-        if cur_realm < 3 && fastrand::f32() < breakthrough_chance {
-            let next_realm = cur_realm + 1;
+        if fastrand::f32() < breakthrough_chance {
+            let next_realm = next_swordmaster.swordmaster_realm().unwrap_or(1) as u8;
+            let (cfg_hp, cfg_spd, cfg_rng, cfg_atk, cfg_cd, cfg_aoe, cfg_res) =
+                if let Some(cfg) = engine.config.get_unit(next_swordmaster) {
+                    (
+                        cfg.hp,
+                        cfg.speed,
+                        cfg.attack_range,
+                        cfg.attack_damage,
+                        cfg.attack_cooldown,
+                        cfg.aoe_radius,
+                        cfg.resistances,
+                    )
+                } else {
+                    (210.0, 135.0, 150.0, 44.0, 0.1, 12.0, Resistances::default())
+                };
             let u = &mut engine.units[u_idx];
+            u.unit_type = next_swordmaster;
             u.cultivation_realm = next_realm;
+            let base_new_hp = cfg_hp.max(u.max_hp);
             if has_immortal_body {
-                u.max_hp *= 1.25;
+                u.max_hp = base_new_hp * 1.25;
                 u.hp = (u.hp + u.max_hp * 0.45).min(u.max_hp);
             } else {
+                u.max_hp = base_new_hp;
                 u.hp = (u.hp + u.max_hp * 0.25).min(u.max_hp);
             }
+            let boosted_spd = if has_speed_boost {
+                cfg_spd * 1.25
+            } else {
+                cfg_spd
+            };
+            u.speed = boosted_spd.max(u.speed);
+            u.attack_range = cfg_rng.max(u.attack_range);
+            u.attack_damage = cfg_atk;
+            u.attack_cooldown = cfg_cd;
+            u.aoe_radius = cfg_aoe;
+            u.resistances.physical = u.resistances.physical.max(cfg_res.physical);
+            u.resistances.energy = u.resistances.energy.max(cfg_res.energy);
+            u.resistances.explosive = u.resistances.explosive.max(cfg_res.explosive);
+            u.resistances.arcane = u.resistances.arcane.max(cfg_res.arcane);
+
             let ux = u.x;
             let uy = u.y;
             let realm_label = match next_realm {
@@ -533,11 +632,51 @@ pub fn update_projectiles(engine: &mut GameEngine, dt: f32) {
     let mut kill_events = std::mem::take(&mut engine.scratchpad.unit_kill_events);
     kill_events.clear();
     let super_titan_cap = engine.config.specialization.super_titan_max_damage_pct;
+    let sword_max_swords = engine
+        .config
+        .specialization
+        .swordmaster_max_swords_per_realm;
+    let sword_return_chances = engine
+        .config
+        .specialization
+        .swordmaster_sword_return_chance;
 
     for p in engine.projectiles.iter_mut() {
         p.lifetime -= dt;
         p.prev_x = p.x;
         p.prev_y = p.y;
+
+        if p.is_returning {
+            if let Some(shooter) = p
+                .shooter_id
+                .and_then(|sid| engine.units.iter_mut().find(|u| u.id == sid && u.hp > 0.0))
+            {
+                p.target_x = shooter.x;
+                p.target_y = shooter.y - 12.0;
+                let dx = p.target_x - p.x;
+                let dy = p.target_y - p.y;
+                let dist = (dx * dx + dy * dy).sqrt();
+                let step = (p.speed * dt).min(dist);
+                if dist > 0.001 {
+                    p.x += (dx / dist) * step;
+                    p.y += (dy / dist) * step;
+                    p.angle = dy.atan2(dx);
+                }
+                if (dist - step) <= 18.0 || p.lifetime <= 0.0 {
+                    if let Some(realm) = shooter.unit_type.swordmaster_realm() {
+                        let max_sw = sword_max_swords[realm];
+                        if shooter.flying_swords < max_sw {
+                            shooter.flying_swords += 1;
+                        }
+                    }
+                    p.lifetime = -1.0;
+                }
+            } else {
+                p.lifetime = -1.0;
+            }
+            continue;
+        }
+
         let dx = p.target_x - p.x;
         let dy = p.target_y - p.y;
         let dist = (dx * dx + dy * dy).sqrt();
@@ -656,7 +795,28 @@ pub fn update_projectiles(engine: &mut GameEngine, dt: f32) {
                 explosions.push((p.target_x, p.target_y, p.visual, is_aoe));
             }
 
-            p.lifetime = -1.0;
+            let mut returned_to_shooter = false;
+            if !is_laser && dist <= 18.0 && p.visual == ProjectileVisual::FlyingSword {
+                if let Some(shooter) = p
+                    .shooter_id
+                    .and_then(|sid| engine.units.iter().find(|u| u.id == sid && u.hp > 0.0))
+                {
+                    if let Some(realm) = shooter.unit_type.swordmaster_realm() {
+                        let return_chance = sword_return_chances[realm];
+                        if return_chance > 0.0 && fastrand::f32() < return_chance {
+                            p.is_returning = true;
+                            p.target_x = shooter.x;
+                            p.target_y = shooter.y - 12.0;
+                            p.angle = (p.target_y - p.y).atan2(p.target_x - p.x);
+                            p.lifetime = 1.5;
+                            returned_to_shooter = true;
+                        }
+                    }
+                }
+            }
+            if !returned_to_shooter {
+                p.lifetime = -1.0;
+            }
         }
     }
 

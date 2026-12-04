@@ -197,10 +197,14 @@ pub fn update_fog(engine: &mut GameEngine) {
     for u in &engine.units {
         if engine.get_faction(u.team) == player_faction {
             let r = match u.unit_type {
+                UnitType::Sage => 280.0,
                 UnitType::LaserMarksman => 260.0,
                 UnitType::ForbiddenWarlock => 250.0,
+                UnitType::SwordmasterTribulation => 235.0,
                 UnitType::SuperTitan => 220.0,
+                UnitType::SwordmasterSpiritSevering => 210.0,
                 UnitType::Rifleman | UnitType::BroodQueen => 200.0,
+                UnitType::SwordmasterNascentSoul => 190.0,
                 _ => 170.0,
             };
             engine.fog.reveal_circle(u.x, u.y, r);

@@ -164,6 +164,8 @@ pub fn apply_strategic_action_for_team(
                     "warship_rapid_deploy",
                     "warship_heavy_ordnance",
                     "warship_reinforced_hull",
+                    "laser_artillery_rapid_assembly",
+                    "turret_long_range_optics",
                 ],
             );
             execute_team_training(
@@ -188,8 +190,7 @@ pub fn apply_strategic_action_for_team(
                     "corrosive_curse",
                     "void_cataclysm",
                     "forbidden_awakening",
-                    "forbidden_quick_chant",
-                    "forbidden_vitality",
+                    "mage_arcane_barrier",
                     "swordmaster_enlightenment",
                     "swordmaster_immortal_body",
                 ],

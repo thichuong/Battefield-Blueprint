@@ -415,6 +415,10 @@ impl GpuCacheManager {
             UnitType::ForbiddenWarlock,
             UnitType::SuperTitan,
             UnitType::BroodQueen,
+            UnitType::Sage,
+            UnitType::SwordmasterNascentSoul,
+            UnitType::SwordmasterSpiritSevering,
+            UnitType::SwordmasterTribulation,
         ];
 
         let num_anim_frames = 13;

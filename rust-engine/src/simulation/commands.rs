@@ -244,12 +244,13 @@ pub fn set_player_formation_and_reform(engine: &mut GameEngine, form: FormationT
 
 pub fn get_extended_tech_specialization(tech_id: &str) -> Option<SpecializationPath> {
     match tech_id {
-        "warship_rapid_deploy" | "warship_heavy_ordnance" | "warship_reinforced_hull" => {
-            Some(SpecializationPath::Science)
-        }
+        "warship_rapid_deploy"
+        | "warship_heavy_ordnance"
+        | "warship_reinforced_hull"
+        | "laser_artillery_rapid_assembly"
+        | "turret_long_range_optics" => Some(SpecializationPath::Science),
         "forbidden_awakening"
-        | "forbidden_vitality"
-        | "forbidden_quick_chant"
+        | "mage_arcane_barrier"
         | "swordmaster_enlightenment"
         | "swordmaster_immortal_body" => Some(SpecializationPath::Magic),
         "apex_mutation_boost"
@@ -287,9 +288,10 @@ pub fn is_tech_unlocked(tech_state: &TechTreeState, tech_id: &str) -> bool {
         "warship_rapid_deploy" => tech_state.warship_rapid_deploy,
         "warship_heavy_ordnance" => tech_state.warship_heavy_ordnance,
         "warship_reinforced_hull" => tech_state.warship_reinforced_hull,
+        "laser_artillery_rapid_assembly" => tech_state.laser_artillery_rapid_assembly,
+        "turret_long_range_optics" => tech_state.turret_long_range_optics,
         "forbidden_awakening" => tech_state.forbidden_awakening,
-        "forbidden_vitality" => tech_state.forbidden_vitality,
-        "forbidden_quick_chant" => tech_state.forbidden_quick_chant,
+        "mage_arcane_barrier" => tech_state.mage_arcane_barrier,
         "swordmaster_enlightenment" => tech_state.swordmaster_enlightenment,
         "swordmaster_immortal_body" => tech_state.swordmaster_immortal_body,
         "apex_mutation_boost" => tech_state.apex_mutation_boost,
@@ -486,29 +488,39 @@ pub fn process_update_tech_research(
                         b.hp *= 1.40;
                     }
                 }
+                "laser_artillery_rapid_assembly" => {
+                    player_tech.laser_artillery_rapid_assembly = true;
+                }
+                "turret_long_range_optics" => {
+                    player_tech.turret_long_range_optics = true;
+                }
 
                 // Công nghệ mở rộng Ma thuật
                 "forbidden_awakening" => player_tech.forbidden_awakening = true,
-                "forbidden_vitality" => {
-                    player_tech.forbidden_vitality = true;
-                    for u in units
-                        .iter_mut()
-                        .filter(|u| u.team == team && u.unit_type == UnitType::ForbiddenWarlock)
-                    {
-                        u.max_hp *= 1.45;
-                        u.hp *= 1.45;
+                "mage_arcane_barrier" => {
+                    player_tech.mage_arcane_barrier = true;
+                    for u in units.iter_mut().filter(|u| {
+                        u.team == team
+                            && matches!(
+                                u.unit_type,
+                                UnitType::VoidWarlock
+                                    | UnitType::ForbiddenWarlock
+                                    | UnitType::Sage
+                            )
+                    }) {
+                        u.max_shield = u.max_shield.max(120.0);
+                        u.shield = u.shield.max(120.0);
                     }
                 }
-                "forbidden_quick_chant" => player_tech.forbidden_quick_chant = true,
                 "swordmaster_enlightenment" => player_tech.swordmaster_enlightenment = true,
                 "swordmaster_immortal_body" => {
                     player_tech.swordmaster_immortal_body = true;
                     for u in units.iter_mut().filter(|u| {
                         u.team == team
-                            && u.unit_type == UnitType::TaoistSwordmaster
-                            && u.cultivation_realm > 0
+                            && u.unit_type.swordmaster_realm().unwrap_or(0) > 0
                     }) {
-                        let realm_mult = 1.25_f32.powi(u.cultivation_realm as i32);
+                        let realm = u.unit_type.swordmaster_realm().unwrap_or(0);
+                        let realm_mult = 1.25_f32.powi(realm as i32);
                         u.max_hp *= realm_mult;
                         u.hp *= realm_mult;
                     }

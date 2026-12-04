@@ -119,7 +119,11 @@ pub enum UnitType {
     AcidBaneling = 9,      // Quái vật - Bọ: Bọ nổ axit cảm tử AoE
     ForbiddenWarlock = 10, // Ma thuật tối thượng: Cấm chú pháp sư
     SuperTitan = 11,       // Quái vật tối thượng: Siêu titan
-    BroodQueen = 12,       // Quái vật tối thượng: Bọ nữ hoàng
+    BroodQueen = 12,                // Quái vật tối thượng: Bọ nữ hoàng
+    Sage = 13,                      // Ma thuật tối thượng: Hiền giả (Cấm chú tức thì không cần niệm)
+    SwordmasterNascentSoul = 14,    // Ma thuật - Tiên pháp: Kiếm Tiên Nguyên Anh
+    SwordmasterSpiritSevering = 15, // Ma thuật - Tiên pháp: Kiếm Tiên Hóa Thần
+    SwordmasterTribulation = 16,    // Ma thuật - Tiên pháp: Kiếm Tiên Độ Kiếp
 }
 
 impl UnitType {
@@ -138,6 +142,10 @@ impl UnitType {
             UnitType::ForbiddenWarlock => 24.0,
             UnitType::SuperTitan => 28.0,
             UnitType::BroodQueen => 18.0,
+            UnitType::Sage => 30.0,
+            UnitType::SwordmasterNascentSoul => 18.0,
+            UnitType::SwordmasterSpiritSevering => 22.0,
+            UnitType::SwordmasterTribulation => 26.0,
         }
     }
 
@@ -156,6 +164,10 @@ impl UnitType {
             UnitType::ForbiddenWarlock => (320.0, 220.0),
             UnitType::SuperTitan => (450.0, 200.0),
             UnitType::BroodQueen => (280.0, 180.0),
+            UnitType::Sage => (450.0, 320.0),
+            UnitType::SwordmasterNascentSoul => (220.0, 120.0),
+            UnitType::SwordmasterSpiritSevering => (280.0, 160.0),
+            UnitType::SwordmasterTribulation => (360.0, 220.0),
         }
     }
 
@@ -174,6 +186,10 @@ impl UnitType {
             UnitType::ForbiddenWarlock => "FORBIDDEN",
             UnitType::SuperTitan => "SUPERTITAN",
             UnitType::BroodQueen => "QUEEN",
+            UnitType::Sage => "SAGE",
+            UnitType::SwordmasterNascentSoul => "NASCENT",
+            UnitType::SwordmasterSpiritSevering => "SPIRIT",
+            UnitType::SwordmasterTribulation => "TRIB",
         }
     }
 
@@ -192,6 +208,10 @@ impl UnitType {
             UnitType::ForbiddenWarlock => "320M 220E",
             UnitType::SuperTitan => "450M 200E",
             UnitType::BroodQueen => "280M 180E",
+            UnitType::Sage => "450M 320E",
+            UnitType::SwordmasterNascentSoul => "220M 120E",
+            UnitType::SwordmasterSpiritSevering => "280M 160E",
+            UnitType::SwordmasterTribulation => "360M 220E",
         }
     }
 
@@ -210,6 +230,33 @@ impl UnitType {
             UnitType::ForbiddenWarlock => "ARCHMAGE // FORBIDDEN WARLOCK",
             UnitType::SuperTitan => "APEX // SUPER TITAN",
             UnitType::BroodQueen => "SWARM // BROOD QUEEN",
+            UnitType::Sage => "ASCENDED // SAGE",
+            UnitType::SwordmasterNascentSoul => "NASCENT SOUL // SWORDMASTER",
+            UnitType::SwordmasterSpiritSevering => "SPIRIT SEVERING // SWORDMASTER",
+            UnitType::SwordmasterTribulation => "TRIBULATION // SWORDMASTER",
+        }
+    }
+
+    pub fn swordmaster_realm(&self) -> Option<usize> {
+        match self {
+            UnitType::TaoistSwordmaster => Some(0),
+            UnitType::SwordmasterNascentSoul => Some(1),
+            UnitType::SwordmasterSpiritSevering => Some(2),
+            UnitType::SwordmasterTribulation => Some(3),
+            _ => None,
+        }
+    }
+
+    pub fn is_swordmaster(&self) -> bool {
+        self.swordmaster_realm().is_some()
+    }
+
+    pub fn next_swordmaster_realm(&self) -> Option<UnitType> {
+        match self {
+            UnitType::TaoistSwordmaster => Some(UnitType::SwordmasterNascentSoul),
+            UnitType::SwordmasterNascentSoul => Some(UnitType::SwordmasterSpiritSevering),
+            UnitType::SwordmasterSpiritSevering => Some(UnitType::SwordmasterTribulation),
+            _ => None,
         }
     }
 
@@ -222,12 +269,17 @@ impl UnitType {
             | UnitType::ShockTrooper
             | UnitType::AcidBaneling => 0,
             // Tier 1: Trung tuyến / Cận chiến tầm trung / Xạ thủ
-            UnitType::Rifleman | UnitType::TaoistSwordmaster => 1,
-            // Tier 2: Hậu tuyến / Pháo binh / Pháp sư / Thợ mỏ / Bọ nữ hoàng
+            UnitType::Rifleman
+            | UnitType::TaoistSwordmaster
+            | UnitType::SwordmasterNascentSoul
+            | UnitType::SwordmasterSpiritSevering
+            | UnitType::SwordmasterTribulation => 1,
+            // Tier 2: Hậu tuyến / Pháo binh / Pháp sư / Hiền giả / Thợ mỏ / Bọ nữ hoàng
             UnitType::LaserMarksman
             | UnitType::DarkRocketeer
             | UnitType::VoidWarlock
             | UnitType::ForbiddenWarlock
+            | UnitType::Sage
             | UnitType::BroodQueen
             | UnitType::Engineer => 2,
         }
@@ -611,6 +663,8 @@ pub struct Projectile {
     pub angle: f32,
     #[serde(default)]
     pub shooter_id: Option<u32>,
+    #[serde(default)]
+    pub is_returning: bool,
 }
 
 fn default_mult_one() -> f32 {

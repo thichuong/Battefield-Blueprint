@@ -217,16 +217,17 @@ pub const ALL_TECH_IDS: [&str; 19] = [
     "overload_strike",
 ];
 
-pub const EXTENDED_SCIENCE_TECHS: [&str; 3] = [
+pub const EXTENDED_SCIENCE_TECHS: [&str; 5] = [
     "warship_rapid_deploy",
     "warship_heavy_ordnance",
     "warship_reinforced_hull",
+    "laser_artillery_rapid_assembly",
+    "turret_long_range_optics",
 ];
 
-pub const EXTENDED_MAGIC_TECHS: [&str; 5] = [
+pub const EXTENDED_MAGIC_TECHS: [&str; 4] = [
     "forbidden_awakening",
-    "forbidden_vitality",
-    "forbidden_quick_chant",
+    "mage_arcane_barrier",
     "swordmaster_enlightenment",
     "swordmaster_immortal_body",
 ];
@@ -274,7 +275,12 @@ pub fn can_train_unit(tech: &TechTreeState, u_type: UnitType) -> bool {
         UnitType::BehemothTitan => tech.behemoth_mutation,
         UnitType::AcidBaneling => tech.acid_banelings,
         UnitType::BroodQueen => tech.chosen_specialization == Some(SpecializationPath::Monster),
-        UnitType::ForbiddenWarlock | UnitType::SuperTitan => false,
+        UnitType::ForbiddenWarlock
+        | UnitType::SuperTitan
+        | UnitType::Sage
+        | UnitType::SwordmasterNascentSoul
+        | UnitType::SwordmasterSpiritSevering
+        | UnitType::SwordmasterTribulation => false,
     }
 }
 
@@ -799,7 +805,11 @@ pub fn parse_unit_type(s: &str) -> Option<UnitType> {
         "acidbaneling" | "baneling" => Some(UnitType::AcidBaneling),
         "broodqueen" | "queen" => Some(UnitType::BroodQueen),
         "forbiddenwarlock" => Some(UnitType::ForbiddenWarlock),
+        "sage" => Some(UnitType::Sage),
         "supertitan" => Some(UnitType::SuperTitan),
+        "swordmasternascentsoul" | "nascentsoul" => Some(UnitType::SwordmasterNascentSoul),
+        "swordmasterspiritsevering" | "spiritsevering" => Some(UnitType::SwordmasterSpiritSevering),
+        "swordmastertribulation" | "tribulation" => Some(UnitType::SwordmasterTribulation),
         _ => None,
     }
 }

@@ -25,6 +25,10 @@ impl GameConfig {
             crate::components::UnitType::ForbiddenWarlock => "ForbiddenWarlock",
             crate::components::UnitType::SuperTitan => "SuperTitan",
             crate::components::UnitType::BroodQueen => "BroodQueen",
+            crate::components::UnitType::Sage => "Sage",
+            crate::components::UnitType::SwordmasterNascentSoul => "SwordmasterNascentSoul",
+            crate::components::UnitType::SwordmasterSpiritSevering => "SwordmasterSpiritSevering",
+            crate::components::UnitType::SwordmasterTribulation => "SwordmasterTribulation",
         }
     }
 
@@ -206,11 +210,11 @@ impl GameConfig {
         } else {
             (0.0, 0.0)
         };
-        let flying_swords = if u_type == crate::components::UnitType::TaoistSwordmaster {
-            7
-        } else {
-            0
-        };
+        let realm = u_type.swordmaster_realm();
+        let cultivation_realm = realm.unwrap_or(0) as u8;
+        let flying_swords = realm
+            .map(|r| self.specialization.swordmaster_max_swords_per_realm[r])
+            .unwrap_or(0);
 
         Unit {
             id,
@@ -249,7 +253,7 @@ impl GameConfig {
             percent_max_hp_dps: cfg.percent_max_hp_dps,
             hit_flash_timer: 0.0,
             anim_state: crate::components::UnitAnimState::Idle,
-            cultivation_realm: 0,
+            cultivation_realm,
             cast_timer: 0.0,
             cast_target: None,
             spawn_timer: 0.0,

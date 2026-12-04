@@ -34,7 +34,13 @@ pub fn ensure_team_specialization(engine: &mut GameEngine, team: Team) {
                     UnitType::LaserMarksman | UnitType::DarkRocketeer | UnitType::Vanguard => {
                         sci_score += 1;
                     }
-                    UnitType::VoidWarlock | UnitType::TaoistSwordmaster => {
+                    UnitType::VoidWarlock
+                    | UnitType::ForbiddenWarlock
+                    | UnitType::Sage
+                    | UnitType::TaoistSwordmaster
+                    | UnitType::SwordmasterNascentSoul
+                    | UnitType::SwordmasterSpiritSevering
+                    | UnitType::SwordmasterTribulation => {
                         mag_score += 1;
                     }
                     UnitType::BehemothTitan | UnitType::AcidBaneling => {

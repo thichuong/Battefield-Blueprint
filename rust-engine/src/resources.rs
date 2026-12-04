@@ -94,13 +94,15 @@ pub struct TechTreeState {
     pub warship_heavy_ordnance: bool, // Tăng uy lực pháo tên lửa Chiến hạm (+40% DMG, +15 AoE)
     #[serde(default)]
     pub warship_reinforced_hull: bool, // Tăng máu Chiến hạm (+40% Max HP)
+    #[serde(default)]
+    pub laser_artillery_rapid_assembly: bool, // Giảm 50% thời gian xây dựng Xe Pháo Laser
+    #[serde(default)]
+    pub turret_long_range_optics: bool, // Tăng +40% tầm bắn cho Tháp Pháo TurretTower
     // 2. Ma thuật (Magic)
     #[serde(default)]
-    pub forbidden_awakening: bool, // Tăng tỉ lệ tiến hóa Cấm chú pháp sư (+30%)
+    pub forbidden_awakening: bool, // Tăng tỉ lệ tiến hóa Cấm chú pháp sư & Hiền giả (+30%)
     #[serde(default)]
-    pub forbidden_vitality: bool, // Tăng máu Cấm chú pháp sư (+45% Max HP)
-    #[serde(default)]
-    pub forbidden_quick_chant: bool, // Giảm thời gian niệm chú Cấm chú (-45%)
+    pub mage_arcane_barrier: bool, // Class Pháp Sư (Warlock, ForbiddenWarlock, Sage) tự tạo giáp ảo 120 HP mỗi 5s
     #[serde(default)]
     pub swordmaster_enlightenment: bool, // Tăng tỉ lệ đột phá tu vi Kiếm tiên (+25%)
     #[serde(default)]

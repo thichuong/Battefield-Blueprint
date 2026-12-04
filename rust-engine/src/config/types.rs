@@ -195,20 +195,31 @@ impl Default for RenderConfig {
     }
 }
 
+fn default_sage_evolve_chance() -> f32 {
+    0.25
+}
+
+fn default_swordmaster_sword_return_chance() -> [f32; 4] {
+    [0.0, 0.30, 0.40, 0.50]
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct SpecializationConfig {
     pub warship_spawn_interval: f32,
     pub warship_spawn_units: Vec<SpawnUnitEntry>,
     pub forbidden_warlock_evolve_chance: f32,
+    #[serde(default = "default_sage_evolve_chance")]
+    pub sage_evolve_chance: f32,
     pub forbidden_spell_cast_time: f32,
     pub forbidden_spell_instant_pct: f32,
     pub forbidden_spell_dot_pct: f32,
     pub forbidden_spell_duration: f32,
     pub forbidden_spell_radius: f32,
     pub swordmaster_breakthrough_chance: f32,
-    pub swordmaster_damage_bonus_per_realm: [f32; 4],
     pub swordmaster_regen_per_realm: [u32; 4],
     pub swordmaster_max_swords_per_realm: [u32; 4],
+    #[serde(default = "default_swordmaster_sword_return_chance")]
+    pub swordmaster_sword_return_chance: [f32; 4],
     pub super_titan_spawn_chance: f32,
     pub super_titan_max_damage_pct: f32,
     pub super_titan_tremor_interval: f32,
@@ -236,15 +247,16 @@ impl Default for SpecializationConfig {
                 },
             ],
             forbidden_warlock_evolve_chance: 0.30,
+            sage_evolve_chance: 0.25,
             forbidden_spell_cast_time: 2.0,
             forbidden_spell_instant_pct: 0.50,
             forbidden_spell_dot_pct: 0.10,
             forbidden_spell_duration: 5.0,
             forbidden_spell_radius: 125.0,
-            swordmaster_breakthrough_chance: 0.25,
-            swordmaster_damage_bonus_per_realm: [0.0, 0.10, 0.20, 0.30],
+            swordmaster_breakthrough_chance: 0.40,
             swordmaster_regen_per_realm: [1, 2, 3, 4],
             swordmaster_max_swords_per_realm: [7, 8, 9, 10],
+            swordmaster_sword_return_chance: default_swordmaster_sword_return_chance(),
             super_titan_spawn_chance: 0.25,
             super_titan_max_damage_pct: 0.05,
             super_titan_tremor_interval: 0.6,

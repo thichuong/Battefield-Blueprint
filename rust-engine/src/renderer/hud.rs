@@ -714,12 +714,9 @@ pub fn render_selection_info_panel(
                     "⚔️ ATK: {:.0} (Stack {}) [ENERGY]   🎯 RNG: {:.0}",
                     cur_dmg, u.laser_stacks, u.attack_range
                 )
-            } else if u.unit_type == UnitType::TaoistSwordmaster {
-                let realm = (u.cultivation_realm as usize).min(3);
+            } else if let Some(realm) = u.unit_type.swordmaster_realm() {
                 let max_sw = engine.config.specialization.swordmaster_max_swords_per_realm[realm];
-                let dmg_bonus = engine.config.specialization.swordmaster_damage_bonus_per_realm[realm];
-                let eff_atk = u.attack_damage * (1.0 + dmg_bonus);
-                let realm_tag = match u.cultivation_realm {
+                let realm_tag = match realm {
                     1 => " [NGUYÊN ANH]",
                     2 => " [HÓA THẦN]",
                     3 => " [ĐỘ KIẾP]",
@@ -727,7 +724,14 @@ pub fn render_selection_info_panel(
                 };
                 format!(
                     "⚔️ ATK: {:.0}{}   🎯 RNG: {:.0}   🗡️ KIẾM: {}/{}",
-                    eff_atk, realm_tag, u.attack_range, u.flying_swords, max_sw
+                    u.attack_damage, realm_tag, u.attack_range, u.flying_swords, max_sw
+                )
+            } else if u.unit_type == UnitType::Sage {
+                format!(
+                    "✨ CẤM CHÚ TỨC THÌ: 50% + {:.0}%/s x5s   🎯 RNG: {:.0}   💥 R: {:.0}",
+                    (u.percent_max_hp_dps * 100.0).max(10.0),
+                    u.attack_range,
+                    u.aoe_radius
                 )
             } else if u.unit_type == UnitType::ForbiddenWarlock {
                 let cast_str = if u.cast_timer > 0.0 {

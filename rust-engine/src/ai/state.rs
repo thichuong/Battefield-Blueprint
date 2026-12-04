@@ -203,8 +203,12 @@ pub fn create_tactical_snapshot(engine: &GameEngine, team: Team) -> TacticalSnap
                         snap.my_artillery += 1;
                     }
                     UnitType::TaoistSwordmaster
+                    | UnitType::SwordmasterNascentSoul
+                    | UnitType::SwordmasterSpiritSevering
+                    | UnitType::SwordmasterTribulation
                     | UnitType::VoidWarlock
                     | UnitType::ForbiddenWarlock
+                    | UnitType::Sage
                     | UnitType::BroodQueen
                     | UnitType::AcidBaneling => {
                         snap.my_magic += 1;
@@ -233,6 +237,7 @@ pub fn create_tactical_snapshot(engine: &GameEngine, team: Team) -> TacticalSnap
                     UnitType::DarkRocketeer
                         | UnitType::VoidWarlock
                         | UnitType::ForbiddenWarlock
+                        | UnitType::Sage
                         | UnitType::AcidBaneling
                         | UnitType::BehemothTitan
                         | UnitType::SuperTitan
@@ -709,13 +714,16 @@ pub fn count_extended_techs(tech: &crate::resources::TechTreeState) -> usize {
     if tech.warship_reinforced_hull {
         cnt += 1;
     }
+    if tech.laser_artillery_rapid_assembly {
+        cnt += 1;
+    }
+    if tech.turret_long_range_optics {
+        cnt += 1;
+    }
     if tech.forbidden_awakening {
         cnt += 1;
     }
-    if tech.forbidden_vitality {
-        cnt += 1;
-    }
-    if tech.forbidden_quick_chant {
+    if tech.mage_arcane_barrier {
         cnt += 1;
     }
     if tech.swordmaster_enlightenment {
@@ -750,8 +758,8 @@ pub fn extended_tech_progress(tech: &crate::resources::TechTreeState) -> f32 {
         return 0.0;
     };
     let max_ext = match spec {
-        crate::resources::SpecializationPath::Science => 3.0,
-        crate::resources::SpecializationPath::Magic => 5.0,
+        crate::resources::SpecializationPath::Science => 5.0,
+        crate::resources::SpecializationPath::Magic => 4.0,
         crate::resources::SpecializationPath::Monster => 6.0,
     };
     (count_extended_techs(tech) as f32 / max_ext).clamp(0.0, 1.0)

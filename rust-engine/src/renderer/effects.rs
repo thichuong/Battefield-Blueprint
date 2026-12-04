@@ -186,6 +186,14 @@ pub fn render_projectiles(engine: &GameEngine) {
                         ctx.draw_image_with_html_canvas_element(&cache.rocket_canvas, -18.0, -9.0);
                 }
                 ProjectileVisual::FlyingSword => {
+                    if p.is_returning {
+                        ctx.set_stroke_style_str("rgba(250, 204, 21, 0.55)");
+                        ctx.set_line_width(3.0);
+                        ctx.begin_path();
+                        ctx.move_to(-16.0, 0.0);
+                        ctx.line_to(4.0, 0.0);
+                        ctx.stroke();
+                    }
                     let _ = ctx.draw_image_with_html_canvas_element(
                         &cache.flying_sword_canvas,
                         -18.0,
@@ -284,8 +292,12 @@ pub fn render_projectiles(engine: &GameEngine) {
             }
             ProjectileVisual::FlyingSword => {
                 // 3. TaoistSwordmaster: Cổ phi kiếm ngự chân khí
-                // Vệt kiếm khí hào quang lướt theo sau
-                ctx.set_stroke_style_str("rgba(56, 189, 248, 0.35)");
+                // Vệt kiếm khí hào quang lướt theo sau (vàng kim khi quay trở về)
+                ctx.set_stroke_style_str(if p.is_returning {
+                    "rgba(250, 204, 21, 0.55)"
+                } else {
+                    "rgba(56, 189, 248, 0.35)"
+                });
                 ctx.set_line_width(3.2);
                 ctx.begin_path();
                 ctx.move_to(-12.0, 0.0);

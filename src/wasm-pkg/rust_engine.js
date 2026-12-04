@@ -51,7 +51,7 @@ export const Team = Object.freeze({
 });
 
 /**
- * @enum {0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12}
+ * @enum {0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16}
  */
 export const UnitType = Object.freeze({
     Engineer: 0, "0": "Engineer",
@@ -67,6 +67,10 @@ export const UnitType = Object.freeze({
     ForbiddenWarlock: 10, "10": "ForbiddenWarlock",
     SuperTitan: 11, "11": "SuperTitan",
     BroodQueen: 12, "12": "BroodQueen",
+    Sage: 13, "13": "Sage",
+    SwordmasterNascentSoul: 14, "14": "SwordmasterNascentSoul",
+    SwordmasterSpiritSevering: 15, "15": "SwordmasterSpiritSevering",
+    SwordmasterTribulation: 16, "16": "SwordmasterTribulation",
 });
 
 /**

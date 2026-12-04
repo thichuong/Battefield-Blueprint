@@ -18,6 +18,10 @@ fn test_default_game_config_has_all_units_and_buildings() {
         UnitType::ForbiddenWarlock,
         UnitType::SuperTitan,
         UnitType::BroodQueen,
+        UnitType::Sage,
+        UnitType::SwordmasterNascentSoul,
+        UnitType::SwordmasterSpiritSevering,
+        UnitType::SwordmasterTribulation,
     ];
     for u in unit_types {
         assert!(cfg.get_unit(u).is_some(), "Missing config for unit {:?}", u);

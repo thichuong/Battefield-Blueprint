@@ -104,10 +104,10 @@ pub fn render_units(engine: &mut GameEngine) {
                     let _ = ctx.draw_image_with_html_canvas_element(sprite_canvas, dx, dy);
                     rendered_from_cache = true;
 
-                    // Với TaoistSwordmaster: Vẽ động số lượng phi kiếm thực tế còn lại (0..10) & vòng hào quang tu vi
-                    if u.unit_type == UnitType::TaoistSwordmaster {
-                        if u.cultivation_realm > 0 {
-                            let aura_col = match u.cultivation_realm {
+                    // Với TaoistSwordmaster (4 cảnh giới): Vẽ động số lượng phi kiếm thực tế còn lại (0..10) & vòng hào quang tu vi
+                    if let Some(realm) = u.unit_type.swordmaster_realm() {
+                        if realm > 0 {
+                            let aura_col = match realm {
                                 1 => "rgba(56, 189, 248, 0.65)",
                                 2 => "rgba(250, 204, 21, 0.75)",
                                 _ => "rgba(232, 121, 249, 0.85)",
@@ -118,8 +118,8 @@ pub fn render_units(engine: &mut GameEngine) {
                             let _ = ctx.ellipse(
                                 draw_x,
                                 draw_y + 3.0,
-                                12.0 + (u.cultivation_realm as f64) * 2.0,
-                                6.0 + (u.cultivation_realm as f64),
+                                12.0 + (realm as f64) * 2.0,
+                                6.0 + (realm as f64),
                                 0.0,
                                 0.0,
                                 std::f64::consts::PI * 2.0,
@@ -142,7 +142,9 @@ pub fn render_units(engine: &mut GameEngine) {
                                 let sw_y = shoulder_y - 12.0 + arc_offset;
 
                                 // Thân phi kiếm
-                                ctx.set_stroke_style_str(if u.cultivation_realm >= 2 {
+                                ctx.set_stroke_style_str(if realm >= 3 {
+                                    "#e879f9"
+                                } else if realm >= 2 {
                                     "#facc15"
                                 } else {
                                     "#38bdf8"
@@ -177,6 +179,13 @@ pub fn render_units(engine: &mut GameEngine) {
                             -std::f64::consts::FRAC_PI_2,
                             -std::f64::consts::FRAC_PI_2 + std::f64::consts::TAU * prog,
                         );
+                        ctx.stroke();
+                    } else if u.unit_type == UnitType::Sage {
+                        let pulse = 0.6 + 0.4 * (engine.game_time * 5.0).sin();
+                        ctx.set_stroke_style_str(&format!("rgba(56, 189, 248, {:.2})", 0.7 * pulse));
+                        ctx.set_line_width(1.8);
+                        ctx.begin_path();
+                        let _ = ctx.ellipse(draw_x, draw_y + 2.0, 16.0, 7.0, 0.0, 0.0, std::f64::consts::TAU);
                         ctx.stroke();
                     }
 
@@ -869,10 +878,31 @@ pub fn draw_procedural_stickman_direct(
             ctx.close_path();
             ctx.fill();
         }
-        UnitType::TaoistSwordmaster => {
-            // TaoistSwordmaster: Cổ kiếm chi tiết & Kiếm quyết
+        UnitType::TaoistSwordmaster
+        | UnitType::SwordmasterNascentSoul
+        | UnitType::SwordmasterSpiritSevering
+        | UnitType::SwordmasterTribulation => {
+            let realm = u.unit_type.swordmaster_realm().unwrap_or(0);
+            let blade_color = match realm {
+                0 => "#38bdf8",
+                1 => "#22d3ee",
+                2 => "#facc15",
+                _ => "#e879f9",
+            };
+            // TaoistSwordmaster: Cổ kiếm chi tiết & Kiếm quyết theo cảnh giới
             let hand_x = shoulder_x + 8.0 * flip;
             let hand_y = shoulder_y + 2.0;
+
+            // Đạo quan / Mũ tiên nhẹ ở cảnh giới cao (>= Hóa Thần)
+            if realm >= 2 {
+                ctx.set_stroke_style_str(if realm >= 3 { "#e879f9" } else { "#facc15" });
+                ctx.set_line_width(1.6);
+                ctx.begin_path();
+                ctx.move_to(head_x - 3.5, head_y - 4.5);
+                ctx.line_to(head_x, head_y - 8.5);
+                ctx.line_to(head_x + 3.5, head_y - 4.5);
+                ctx.stroke();
+            }
 
             // Tay trước cầm cổ kiếm
             ctx.set_stroke_style_str(color);
@@ -885,7 +915,7 @@ pub fn draw_procedural_stickman_direct(
             // Lưỡi kiếm cầm tay
             let sw_tip_x = hand_x + 14.0 * flip;
             let sw_tip_y = hand_y - 6.0;
-            ctx.set_stroke_style_str("#38bdf8");
+            ctx.set_stroke_style_str(blade_color);
             ctx.set_line_width(2.2);
             ctx.begin_path();
             ctx.move_to(hand_x, hand_y);
@@ -933,10 +963,21 @@ pub fn draw_procedural_stickman_direct(
                 ctx.stroke();
             }
         }
-        UnitType::VoidWarlock | UnitType::ForbiddenWarlock => {
+        UnitType::VoidWarlock | UnitType::ForbiddenWarlock | UnitType::Sage => {
             let is_forbidden = u.unit_type == UnitType::ForbiddenWarlock;
-            // Vương miện sừng Cấm Chú Pháp Sư
-            if is_forbidden {
+            let is_sage = u.unit_type == UnitType::Sage;
+            // Vương miện sừng Cấm Chú Pháp Sư / Vòng hào quang Hiền Giả
+            if is_sage {
+                ctx.set_stroke_style_str("#38bdf8");
+                ctx.set_line_width(2.0);
+                ctx.begin_path();
+                let _ = ctx.arc(head_x, head_y - 4.0, 7.5, std::f64::consts::PI, 0.0);
+                ctx.stroke();
+                ctx.set_fill_style_str("#fde047");
+                ctx.begin_path();
+                let _ = ctx.arc(head_x, head_y - 10.5, 2.2, 0.0, std::f64::consts::TAU);
+                ctx.fill();
+            } else if is_forbidden {
                 ctx.set_stroke_style_str("#f43f5e");
                 ctx.set_line_width(1.8);
                 ctx.begin_path();
@@ -971,28 +1012,56 @@ pub fn draw_procedural_stickman_direct(
             let staff_top_y = hand_y - 16.0;
             let staff_bot_x = hand_x - 2.0 * flip;
             let staff_bot_y = hand_y + 13.0;
-            ctx.set_stroke_style_str(if is_forbidden { "#be123c" } else { "#7e22ce" });
-            ctx.set_line_width(if is_forbidden { 2.6 } else { 2.2 });
+            ctx.set_stroke_style_str(if is_sage {
+                "#0284c7"
+            } else if is_forbidden {
+                "#be123c"
+            } else {
+                "#7e22ce"
+            });
+            ctx.set_line_width(if is_sage || is_forbidden { 2.6 } else { 2.2 });
             ctx.begin_path();
             ctx.move_to(staff_bot_x, staff_bot_y);
             ctx.line_to(staff_top_x, staff_top_y);
             ctx.stroke();
 
-            // Đầu trượng hình trăng khuyết / đôi sừng
-            ctx.set_stroke_style_str(if is_forbidden { "#f43f5e" } else { "#c084fc" });
+            // Đầu trượng hình trăng khuyết / nhật nguyệt luân
+            ctx.set_stroke_style_str(if is_sage {
+                "#38bdf8"
+            } else if is_forbidden {
+                "#f43f5e"
+            } else {
+                "#c084fc"
+            });
             ctx.set_line_width(1.8);
             ctx.begin_path();
             let _ = ctx.arc(
                 staff_top_x,
                 staff_top_y,
-                if is_forbidden { 5.8 } else { 4.5 },
-                -std::f64::consts::FRAC_PI_2,
-                std::f64::consts::FRAC_PI_2,
+                if is_sage {
+                    6.5
+                } else if is_forbidden {
+                    5.8
+                } else {
+                    4.5
+                },
+                if is_sage { 0.0 } else { -std::f64::consts::FRAC_PI_2 },
+                if is_sage {
+                    std::f64::consts::TAU
+                } else {
+                    std::f64::consts::FRAC_PI_2
+                },
             );
             ctx.stroke();
 
-            // Viên tinh thể hư không hình thoi ở giữa
-            ctx.set_fill_style_str(if is_forbidden { "#fb7185" } else { "#e879f9" });
+            // Viên tinh thể ở giữa
+            ctx.set_fill_style_str(if is_sage {
+                "#fde047"
+            } else if is_forbidden {
+                "#fb7185"
+            } else {
+                "#e879f9"
+            });
             ctx.begin_path();
             ctx.move_to(staff_top_x, staff_top_y - 3.5);
             ctx.line_to(staff_top_x + 2.5 * flip, staff_top_y);

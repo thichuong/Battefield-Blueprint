@@ -691,15 +691,15 @@ impl WgpuRenderer {
                     0.0,
                 );
 
-                // 1. TaoistSwordmaster: Phi kiếm bay lượn xung quanh (0..10) + hào quang cảnh giới
-                if u.unit_type == UnitType::TaoistSwordmaster {
-                    if u.cultivation_realm > 0 {
-                        let aura_col = match u.cultivation_realm {
+                // 1. TaoistSwordmaster (4 cảnh giới): Phi kiếm bay lượn xung quanh (0..10) + hào quang cảnh giới
+                if let Some(realm) = u.unit_type.swordmaster_realm() {
+                    if realm > 0 {
+                        let aura_col = match realm {
                             1 => [0.22, 0.74, 0.97, 0.65],
                             2 => [0.98, 0.80, 0.08, 0.75],
                             _ => [0.91, 0.47, 0.98, 0.85],
                         };
-                        let r = 12.0 + (u.cultivation_realm as f32) * 2.5;
+                        let r = 12.0 + (realm as f32) * 2.5;
                         self.sprite_batch.push_circle_stroke(
                             [dx, dy + 3.0],
                             r,
@@ -752,7 +752,7 @@ impl WgpuRenderer {
                     }
                 }
 
-                // 1.5. ForbiddenWarlock đang niệm phép 2s
+                // 1.5. ForbiddenWarlock đang niệm phép 2s; Sage phát hào quang hiền giả rực sáng
                 if u.unit_type == UnitType::ForbiddenWarlock && u.cast_timer > 0.0 {
                     let pulse = 0.7 + 0.3 * (engine.game_time * 10.0).sin();
                     self.sprite_batch.push_circle_stroke(
@@ -762,6 +762,17 @@ impl WgpuRenderer {
                         2.0,
                         [0.95, 0.3, 0.6, 0.9 * pulse],
                         20,
+                        white_uv,
+                    );
+                } else if u.unit_type == UnitType::Sage {
+                    let pulse = 0.75 + 0.25 * (engine.game_time * 6.0).sin();
+                    self.sprite_batch.push_circle_stroke(
+                        [dx, dy + 2.0],
+                        16.0,
+                        8.0,
+                        1.8,
+                        [0.22, 0.85, 1.0, 0.75 * pulse],
+                        18,
                         white_uv,
                     );
                 }
@@ -1123,26 +1134,36 @@ impl WgpuRenderer {
                     );
                 }
                 crate::components::ProjectileVisual::FlyingSword => {
-                    // Phi kiếm TaoistSwordmaster phóng ra
+                    // Phi kiếm TaoistSwordmaster phóng ra (vàng rực khi đang quay về tái sử dụng)
                     let uv = &self.atlas.flying_sword_uv;
+                    let tint = if p.is_returning {
+                        [1.0, 0.88, 0.35, 0.95]
+                    } else {
+                        [1.0, 1.0, 1.0, 1.0]
+                    };
                     self.sprite_batch.push(
                         [draw_x, draw_y],
                         [36.0, 16.0],
                         uv.min,
                         uv.max,
-                        [1.0, 1.0, 1.0, 1.0],
+                        tint,
                         p.angle,
                     );
 
                     // Đốm hào quang kiếm khí ở mũi và đuôi
                     let tip_x = draw_x + p.angle.cos() * 12.0;
                     let tip_y = draw_y + p.angle.sin() * 12.0;
+                    let tip_col = if p.is_returning {
+                        [0.98, 0.80, 0.08, 0.95]
+                    } else {
+                        [0.2, 0.85, 1.0, 0.9]
+                    };
                     self.sprite_batch.push(
                         [tip_x, tip_y],
                         [8.0, 8.0],
                         self.atlas.particle_uvs[1].min, // cyan
                         self.atlas.particle_uvs[1].max,
-                        [0.2, 0.85, 1.0, 0.9],
+                        tip_col,
                         0.0,
                     );
                 }

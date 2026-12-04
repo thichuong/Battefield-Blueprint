@@ -2,6 +2,69 @@ use crate::components::*;
 use crate::map::{MAP_HEIGHT, MAP_WIDTH};
 use crate::GameEngine;
 
+type PendingAoeBurst = (Team, f32, f32, f32, f32, f32, DamageType, Option<u32>);
+
+#[allow(clippy::too_many_arguments)]
+fn emit_forbidden_spell(
+    unit: &Unit,
+    cx: f32,
+    cy: f32,
+    spec_cfg: &crate::config::SpecializationConfig,
+    is_headless: bool,
+    pending_aoe_bursts: &mut Vec<PendingAoeBurst>,
+    new_magic_circles: &mut Vec<MagicCircle>,
+    new_shockwaves: &mut Vec<ShockwaveEffect>,
+    outgoing_events: &mut Vec<crate::bridge::EngineToReactEvent>,
+) {
+    let radius = unit.aoe_radius.max(spec_cfg.forbidden_spell_radius).max(80.0);
+    let duration = spec_cfg.forbidden_spell_duration.max(1.0);
+    let dot_pct = unit.percent_max_hp_dps.max(spec_cfg.forbidden_spell_dot_pct);
+
+    // 1. Sát thương nổ tức thì tương đương 50% máu tối đa
+    pending_aoe_bursts.push((
+        unit.team,
+        cx,
+        cy,
+        radius,
+        0.0,
+        spec_cfg.forbidden_spell_instant_pct,
+        DamageType::Arcane,
+        Some(unit.id),
+    ));
+    // 2. Duy trì vòng ma thuật đốt % máu tối đa/s trong 5s
+    new_magic_circles.push(MagicCircle {
+        id: 0,
+        team: unit.team,
+        x: cx,
+        y: cy,
+        radius,
+        lifetime: duration,
+        max_lifetime: duration,
+        tick_timer: 0.0,
+        damage_pct_per_sec: dot_pct,
+        damage_type: DamageType::Arcane,
+        caster_id: Some(unit.id),
+        is_forbidden: true,
+    });
+    if !is_headless {
+        new_shockwaves.push(ShockwaveEffect {
+            x: cx,
+            y: cy,
+            max_radius: radius,
+            lifetime: 0.45,
+            max_lifetime: 0.45,
+            color: if unit.unit_type == UnitType::Sage {
+                ParticleColor::Cyan
+            } else {
+                ParticleColor::Purple
+            },
+        });
+        outgoing_events.push(crate::bridge::EngineToReactEvent::PlaySound {
+            sound: "forbidden_cast".to_string(),
+        });
+    }
+}
+
 pub fn update_units(engine: &mut GameEngine, dt: f32) {
     let mut new_projectiles = std::mem::take(&mut engine.scratchpad.new_projectiles);
     new_projectiles.clear();
@@ -30,8 +93,8 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
         std::array::from_fn(|i| engine.team_tech(Team::from_index(i)).golden_bell_shield);
     let has_drills: [bool; 8] =
         std::array::from_fn(|i| engine.team_tech(Team::from_index(i)).optical_drills);
-    let has_quick_chant: [bool; 8] =
-        std::array::from_fn(|i| engine.team_tech(Team::from_index(i)).forbidden_quick_chant);
+    let has_mage_barrier: [bool; 8] =
+        std::array::from_fn(|i| engine.team_tech(Team::from_index(i)).mage_arcane_barrier);
     let has_earthshaker: [bool; 8] =
         std::array::from_fn(|i| engine.team_tech(Team::from_index(i)).super_titan_earthshaker);
     let has_queen_rapid: [bool; 8] =
@@ -233,7 +296,7 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
 
         unit.attack_anim_timer = (unit.attack_anim_timer - dt * 3.5).max(0.0);
 
-        // Vanguard: mỗi 5s nhận lớp khiên 100
+        // Vanguard & Class Pháp Sư (khi có Linh Giáp Pháp Sư): hồi phục giáp ảo mỗi 5s
         if unit.unit_type == UnitType::Vanguard {
             unit.shield_timer += dt;
             if unit.shield_timer >= 5.0 {
@@ -241,11 +304,23 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                 unit.shield = 100.0;
                 unit.max_shield = 100.0;
             }
+        } else if has_mage_barrier[u_team_idx]
+            && matches!(
+                unit.unit_type,
+                UnitType::VoidWarlock | UnitType::ForbiddenWarlock | UnitType::Sage
+            )
+        {
+            unit.max_shield = unit.max_shield.max(120.0);
+            unit.shield_timer += dt;
+            if unit.shield_timer >= 5.0 {
+                unit.shield_timer -= 5.0;
+                unit.shield = unit.max_shield;
+            }
         }
 
-        // TaoistSwordmaster: sạc phi kiếm theo cảnh giới tu vi (1/2/3/4 kiếm/s, tối đa 7/8/9/10)
-        if unit.unit_type == UnitType::TaoistSwordmaster {
-            let realm = (unit.cultivation_realm as usize).min(3);
+        // TaoistSwordmaster (4 cảnh giới tu vi): sạc phi kiếm theo cảnh giới (1/2/3/4 kiếm/s, tối đa 7/8/9/10)
+        if let Some(realm) = unit.unit_type.swordmaster_realm() {
+            let realm = realm.min(3);
             let max_swords = spec_cfg.swordmaster_max_swords_per_realm[realm];
             let regen_cnt = spec_cfg.swordmaster_regen_per_realm[realm];
             if unit.flying_swords < max_swords {
@@ -322,49 +397,17 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                 unit.cast_timer = 0.0;
                 unit.current_cooldown = unit.attack_cooldown;
                 let (cx, cy) = unit.cast_target.take().unwrap_or((unit.x, unit.y));
-                let radius = spec_cfg.forbidden_spell_radius.max(80.0);
-                let duration = spec_cfg.forbidden_spell_duration.max(1.0);
-                // 1. Sát thương nổ tức thì tương đương 50% máu tối đa
-                pending_aoe_bursts.push((
-                    unit.team,
+                emit_forbidden_spell(
+                    unit,
                     cx,
                     cy,
-                    radius,
-                    0.0,
-                    spec_cfg.forbidden_spell_instant_pct,
-                    DamageType::Arcane,
-                    Some(unit.id),
-                ));
-                // 2. Duy trì vòng ma thuật 10% máu tối đa/s trong 5s
-                new_magic_circles.push(MagicCircle {
-                    id: 0,
-                    team: unit.team,
-                    x: cx,
-                    y: cy,
-                    radius,
-                    lifetime: duration,
-                    max_lifetime: duration,
-                    tick_timer: 0.0,
-                    damage_pct_per_sec: spec_cfg.forbidden_spell_dot_pct,
-                    damage_type: DamageType::Arcane,
-                    caster_id: Some(unit.id),
-                    is_forbidden: true,
-                });
-                if !engine.is_headless {
-                    new_shockwaves.push(ShockwaveEffect {
-                        x: cx,
-                        y: cy,
-                        max_radius: radius,
-                        lifetime: 0.45,
-                        max_lifetime: 0.45,
-                        color: ParticleColor::Purple,
-                    });
-                    engine
-                        .outgoing_events
-                        .push(crate::bridge::EngineToReactEvent::PlaySound {
-                            sound: "forbidden_cast".to_string(),
-                        });
-                }
+                    &spec_cfg,
+                    engine.is_headless,
+                    &mut pending_aoe_bursts,
+                    &mut new_magic_circles,
+                    &mut new_shockwaves,
+                    &mut engine.outgoing_events,
+                );
             }
         }
 
@@ -660,14 +703,25 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                         if unit.current_cooldown <= 0.0 {
                             if unit.unit_type == UnitType::BroodQueen {
                                 // BroodQueen không có chỉ số tấn công
+                            } else if unit.unit_type == UnitType::Sage {
+                                // Hiền Giả: thi triển Cấm Chú tức thì không cần niệm phép
+                                unit.current_cooldown = unit.attack_cooldown;
+                                unit.attack_anim_timer = 1.0;
+                                next_anim_state = UnitAnimState::Attacking;
+                                emit_forbidden_spell(
+                                    unit,
+                                    tx,
+                                    ty,
+                                    &spec_cfg,
+                                    engine.is_headless,
+                                    &mut pending_aoe_bursts,
+                                    &mut new_magic_circles,
+                                    &mut new_shockwaves,
+                                    &mut engine.outgoing_events,
+                                );
                             } else if unit.unit_type == UnitType::ForbiddenWarlock {
                                 // Cấm chú pháp sư: bắt đầu niệm phép 2s trước khi ra chiêu
-                                let base_cast = spec_cfg.forbidden_spell_cast_time.max(0.1);
-                                unit.cast_timer = if has_quick_chant[u_team_idx] {
-                                    (base_cast * 0.55).max(0.1)
-                                } else {
-                                    base_cast
-                                };
+                                unit.cast_timer = spec_cfg.forbidden_spell_cast_time.max(0.1);
                                 unit.cast_target = Some((tx, ty));
                                 unit.attack_anim_timer = 1.0;
                                 next_anim_state = UnitAnimState::Attacking;
@@ -694,9 +748,7 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                     caster_id: Some(unit.id),
                                     is_forbidden: false,
                                 });
-                            } else if unit.unit_type == UnitType::TaoistSwordmaster
-                                && unit.flying_swords == 0
-                            {
+                            } else if unit.unit_type.is_swordmaster() && unit.flying_swords == 0 {
                                 // Hết phi kiếm -> chờ tích lũy kiếm
                             } else {
                                 unit.current_cooldown = unit.attack_cooldown;
@@ -726,11 +778,9 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                     }
                                     dmg = 1.0 + (unit.laser_stacks as f32) * 2.0;
                                     unit.last_attack_pos = Some((hit_x, hit_y));
-                                } else if unit.unit_type == UnitType::TaoistSwordmaster {
-                                    // Tiêu hao 1 phi kiếm & cộng uy lực theo cảnh giới tu vi (10%/20%/30%)
+                                } else if unit.unit_type.is_swordmaster() {
+                                    // Tiêu hao 1 phi kiếm (uy lực đã cấu hình theo từng binh chủng tu vi)
                                     unit.flying_swords = unit.flying_swords.saturating_sub(1);
-                                    let realm = (unit.cultivation_realm as usize).min(3);
-                                    dmg *= 1.0 + spec_cfg.swordmaster_damage_bonus_per_realm[realm];
                                 }
 
                                 if unit.unit_type == UnitType::AcidBaneling {
@@ -756,6 +806,7 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                         visual: ProjectileVisual::Bullet,
                                         angle: 0.0,
                                         shooter_id: Some(unit.id),
+                                        is_returning: false,
                                     });
                                 } else if unit.unit_type == UnitType::ShockTrooper
                                     || unit.unit_type == UnitType::Vanguard
@@ -784,6 +835,7 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                         visual: ProjectileVisual::Bullet,
                                         angle: 0.0,
                                         shooter_id: Some(unit.id),
+                                        is_returning: false,
                                     });
                                     // Siêu Titan: gây chấn động AoE xung quanh khi tấn công
                                     if unit.unit_type == UnitType::SuperTitan {
@@ -842,10 +894,11 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                         visual: ProjectileVisual::Laser,
                                         angle: 0.0,
                                         shooter_id: Some(unit.id),
+                                        is_returning: false,
                                     });
                                 } else {
-                                    // Tầm xa (Rifleman, DarkRocketeer, TaoistSwordmaster)
-                                    let speed = if unit.unit_type == UnitType::TaoistSwordmaster {
+                                    // Tầm xa (Rifleman, DarkRocketeer, Kiếm Tiên 4 cảnh giới)
+                                    let speed = if unit.unit_type.is_swordmaster() {
                                         1100.0
                                     } else if unit.unit_type == UnitType::DarkRocketeer {
                                         650.0
@@ -857,9 +910,7 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                     let visual = match unit.unit_type {
                                         UnitType::Rifleman => ProjectileVisual::Bullet,
                                         UnitType::DarkRocketeer => ProjectileVisual::Rocket,
-                                        UnitType::TaoistSwordmaster => {
-                                            ProjectileVisual::FlyingSword
-                                        }
+                                        ut if ut.is_swordmaster() => ProjectileVisual::FlyingSword,
                                         _ => ProjectileVisual::Bullet,
                                     };
                                     new_projectiles.push(Projectile {
@@ -882,6 +933,7 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                                         visual,
                                         angle,
                                         shooter_id: Some(unit.id),
+                                        is_returning: false,
                                     });
                                 }
                             }

@@ -53,6 +53,10 @@ export enum UnitType {
     ForbiddenWarlock = 10,
     SuperTitan = 11,
     BroodQueen = 12,
+    Sage = 13,
+    SwordmasterNascentSoul = 14,
+    SwordmasterSpiritSevering = 15,
+    SwordmasterTribulation = 16,
 }
 
 /**

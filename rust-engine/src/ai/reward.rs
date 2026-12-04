@@ -125,7 +125,11 @@ impl RewardSnapshot {
                         }
                         UnitType::VoidWarlock
                         | UnitType::ForbiddenWarlock
-                        | UnitType::TaoistSwordmaster => {
+                        | UnitType::Sage
+                        | UnitType::TaoistSwordmaster
+                        | UnitType::SwordmasterNascentSoul
+                        | UnitType::SwordmasterSpiritSevering
+                        | UnitType::SwordmasterTribulation => {
                             snap.has_magic = true;
                         }
                         UnitType::AcidBaneling => {
@@ -140,7 +144,11 @@ impl RewardSnapshot {
                         u.unit_type,
                         UnitType::SuperTitan
                             | UnitType::ForbiddenWarlock
+                            | UnitType::Sage
                             | UnitType::BroodQueen
+                            | UnitType::SwordmasterNascentSoul
+                            | UnitType::SwordmasterSpiritSevering
+                            | UnitType::SwordmasterTribulation
                     ) {
                         snap.my_super_units += 1;
                     }
@@ -152,6 +160,7 @@ impl RewardSnapshot {
                     UnitType::DarkRocketeer
                         | UnitType::VoidWarlock
                         | UnitType::ForbiddenWarlock
+                        | UnitType::Sage
                         | UnitType::AcidBaneling
                         | UnitType::BehemothTitan
                         | UnitType::SuperTitan

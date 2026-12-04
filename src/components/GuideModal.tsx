@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   X,
   BookOpen,
@@ -15,8 +15,11 @@ import {
   Sparkles,
   Flame,
   Compass,
+  Search,
+  Lock,
 } from 'lucide-react';
 import { GameConfigData } from '../bridge/wasmBridge';
+import { TECH_NODES } from './TechTreeModal';
 
 interface GuideModalProps {
   isOpen: boolean;
@@ -37,6 +40,10 @@ export const GuideModal: React.FC<GuideModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<GuideTab>('overview');
   const [unitFilter, setUnitFilter] = useState<'all' | 'basic' | 'science' | 'magic' | 'monster'>('all');
+  const [unitSearch, setUnitSearch] = useState('');
+
+  const baseTechs = useMemo(() => TECH_NODES.filter((t) => !t.requiredSpecialization), []);
+  const extendedTechs = useMemo(() => TECH_NODES.filter((t) => Boolean(t.requiredSpecialization)), []);
 
   if (!isOpen) return null;
 
@@ -193,7 +200,67 @@ export const GuideModal: React.FC<GuideModalProps> = ({
       time: 15,
       res: { physical: 0.15, energy: 0.35, explosive: 0.15, arcane: 0.45 },
       reqTech: 'Ngự Kiếm Thuật (Celestial Flying Swords)',
-      special: 'Tích trữ tối đa 7 phi kiếm (hồi 1 kiếm/s). Phóng kiếm liên thanh bỏ qua 50% Kháng Vật Lý.',
+      special: 'Tích trữ tối đa 7 phi kiếm (hồi 1 kiếm/s). Phóng kiếm liên thanh bỏ qua 50% Kháng Vật Lý. Khi giết địch (nếu chọn nhánh Ma Thuật) có tỉ lệ đột phá Nguyên Anh.',
+    },
+    {
+      id: 'SwordmasterNascentSoul',
+      category: 'magic',
+      categoryName: 'Ma Thuật // Nguyên Anh',
+      fallbackName: 'SWORDMASTER // NGUYÊN ANH',
+      fallbackDesc: 'Đột phá cảnh giới 1 từ TaoistSwordmaster khi tiêu diệt kẻ địch bằng phi kiếm.',
+      hp: 210,
+      speed: 135,
+      range: 150,
+      dmg: 44,
+      cd: 0.1,
+      dmgType: 'Arcane',
+      aoe: 10,
+      minerals: 240,
+      energy: 130,
+      time: 18,
+      res: { physical: 0.2, energy: 0.4, explosive: 0.2, arcane: 0.5 },
+      reqTech: 'Đột phá từ TaoistSwordmaster (Nhánh Ma Thuật)',
+      special: 'Tích tối đa 8 phi kiếm (hồi 2 kiếm/s), tầm bắn 150px, 44 Arcane xuyên giáp. Kiếm khí có 30% tỉ lệ quay trở về để đánh tiếp.',
+    },
+    {
+      id: 'SwordmasterSpiritSevering',
+      category: 'magic',
+      categoryName: 'Ma Thuật // Hóa Thần',
+      fallbackName: 'SWORDMASTER // HÓA THẦN',
+      fallbackDesc: 'Đột phá cảnh giới 2 từ Kiếm Tiên Nguyên Anh khi hạ gục kẻ địch.',
+      hp: 260,
+      speed: 142,
+      range: 160,
+      dmg: 48,
+      cd: 0.1,
+      dmgType: 'Arcane',
+      aoe: 10,
+      minerals: 320,
+      energy: 180,
+      time: 22,
+      res: { physical: 0.25, energy: 0.45, explosive: 0.25, arcane: 0.55 },
+      reqTech: 'Đột phá từ Kiếm Tiên Nguyên Anh',
+      special: 'Tích tối đa 9 phi kiếm (hồi 3 kiếm/s), tầm bắn 160px, 48 Arcane. Kiếm khí có 40% tỉ lệ quay trở về để đánh tiếp.',
+    },
+    {
+      id: 'SwordmasterTribulation',
+      category: 'magic',
+      categoryName: 'Ma Thuật // Độ Kiếp',
+      fallbackName: 'SWORDMASTER // ĐỘ KIẾP',
+      fallbackDesc: 'Cảnh giới tối thượng của Kiếm Tiên sau khi vượt qua Hóa Thần.',
+      hp: 320,
+      speed: 150,
+      range: 175,
+      dmg: 52,
+      cd: 0.1,
+      dmgType: 'Arcane',
+      aoe: 10,
+      minerals: 420,
+      energy: 250,
+      time: 26,
+      res: { physical: 0.3, energy: 0.5, explosive: 0.3, arcane: 0.65 },
+      reqTech: 'Đột phá từ Kiếm Tiên Hóa Thần',
+      special: 'Cảnh giới đỉnh cao: tích tối đa 10 phi kiếm (hồi 4 kiếm/s), tầm 175px, 52 Arcane. Kiếm khí có 50% tỉ lệ quay trở về để đánh tiếp.',
     },
     {
       id: 'VoidWarlock',
@@ -273,7 +340,27 @@ export const GuideModal: React.FC<GuideModalProps> = ({
       time: 24,
       res: { physical: 0.2, energy: 0.35, explosive: 0.25, arcane: 0.65 },
       reqTech: 'Hướng Chuyên Hóa: Ma Thuật (Full 19/19 Tech)',
-      special: 'Tầm dùng chiêu xa (210px). Niệm 2s gọi Cấm Chú nổ tức thì 50% MaxHP + đốt 10% MaxHP/s trong 5s trên phạm vi 125px.',
+      special: 'Tầm dùng chiêu xa (210px). Niệm 2s gọi Cấm Chú nổ tức thì 50% MaxHP + đốt 10% MaxHP/s trong 5s. Nếu dùng Cấm Chú giết địch hoặc phá hủy công trình có tỉ lệ thăng cấp thành Hiền Giả.',
+    },
+    {
+      id: 'Sage',
+      category: 'magic',
+      categoryName: 'Ma Thuật // Hiền Giả',
+      fallbackName: 'ASCENDED // SAGE',
+      fallbackDesc: 'Thăng cấp từ Cấm Chú Pháp Sư khi dùng Cấm Chú phá hủy công trình hoặc tiêu diệt kẻ địch.',
+      hp: 340,
+      speed: 112,
+      range: 240,
+      dmg: 0,
+      cd: 2.8,
+      dmgType: 'Arcane',
+      aoe: 140,
+      minerals: 450,
+      energy: 320,
+      time: 30,
+      res: { physical: 0.25, energy: 0.45, explosive: 0.3, arcane: 0.75 },
+      reqTech: 'Thăng cấp từ ForbiddenWarlock',
+      special: 'Thi triển Cấm Chú TỨC THÌ không cần niệm phép (nổ 50% MaxHP + đốt 12%/s x5s trên R=140px). Dùng chung mọi nâng cấp class Pháp Sư.',
     },
     {
       id: 'SuperTitan',
@@ -366,7 +453,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
     {
       id: 'Barracks',
       fallbackName: 'BARRACKS',
-      fallbackDesc: 'Doanh trại quân đội tối tân. Nơi đào tạo và huấn luyện toàn bộ 9 binh chủng chiến đấu từ bộ binh đến quái thú viễn tưởng.',
+      fallbackDesc: 'Doanh trại quân đội tối tân. Đào tạo các binh chủng chiến đấu từ bộ binh cơ bản đến đơn vị tối thượng (kể cả Bọ Nữ Hoàng).',
       hp: 1200,
       minerals: 150,
       energy: 0,
@@ -440,8 +527,36 @@ export const GuideModal: React.FC<GuideModalProps> = ({
     },
   ];
 
+  const damageTypeMeta: Record<string, { label: string; badgeClass: string }> = {
+    Physical: { label: '⚔️ Vật Lý', badgeClass: 'bg-slate-900 text-amber-300 border-amber-600/50' },
+    Energy: { label: '⚡ Năng Lượng', badgeClass: 'bg-cyan-950/70 text-cyan-300 border-cyan-500/50' },
+    Explosive: { label: '💥 Nổ AoE', badgeClass: 'bg-orange-950/70 text-orange-300 border-orange-500/50' },
+    Arcane: { label: '✨ Ma Thuật', badgeClass: 'bg-purple-950/70 text-purple-300 border-purple-500/50' },
+  };
+
+  const unitCounts = {
+    all: unitList.length,
+    basic: unitList.filter((u) => u.category === 'basic').length,
+    science: unitList.filter((u) => u.category === 'science').length,
+    magic: unitList.filter((u) => u.category === 'magic').length,
+    monster: unitList.filter((u) => u.category === 'monster').length,
+  };
+
+  const filteredUnits = unitList.filter((u) => {
+    if (unitFilter !== 'all' && u.category !== unitFilter) return false;
+    if (!unitSearch.trim()) return true;
+    const q = unitSearch.trim().toLowerCase();
+    const cfg = unitsData[u.id];
+    const name = (cfg?.name || u.fallbackName).toLowerCase();
+    const desc = (cfg?.description || u.fallbackDesc).toLowerCase();
+    return name.includes(q) || desc.includes(q) || u.special.toLowerCase().includes(q);
+  });
+
+  const staticBuildings = buildingList.filter((b) => b.id !== 'Warship' && b.id !== 'LaserArtillery');
+  const mobileBuildings = buildingList.filter((b) => b.id === 'Warship' || b.id === 'LaserArtillery');
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-3 md:p-6 font-mono text-slate-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-3 md:p-6 font-sans text-slate-200">
       <div className="relative bg-[#030d1a] border-2 border-cyan-500/70 rounded-2xl w-[96vw] max-w-6xl h-[90vh] min-h-[680px] max-h-[920px] shadow-[0_0_50px_rgba(0,229,255,0.25)] flex flex-col overflow-hidden">
         {/* Header Modal */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-cyan-900/60 bg-slate-950/80 shrink-0">
@@ -450,11 +565,11 @@ export const GuideModal: React.FC<GuideModalProps> = ({
               <BookOpen className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-base md:text-xl font-black text-white tracking-wider flex items-center gap-2">
+              <h2 className="text-base md:text-xl font-black font-mono text-white tracking-wider flex items-center gap-2">
                 BATTLEFIELD BLUEPRINT <span className="text-cyan-400">// CẨM NANG CHIẾN THUẬT</span>
               </h2>
               <p className="text-xs md:text-sm text-slate-400 mt-0.5">
-                Hướng dẫn luật chơi, thông số đơn vị, công nghệ và tự động hóa theo thời gian thực
+                Hướng dẫn luật chơi, thông số {unitList.length} binh chủng, {buildingList.length} công trình, {baseTechs.length} tech cơ bản &amp; {extendedTechs.length} tech mở rộng
               </p>
             </div>
           </div>
@@ -467,14 +582,14 @@ export const GuideModal: React.FC<GuideModalProps> = ({
         </div>
 
         {/* Thanh điều hướng Buttons (Tabs) */}
-        <div className="px-6 py-3 bg-slate-950/60 border-b border-slate-800 flex items-center gap-2.5 overflow-x-auto shrink-0 select-none">
+        <div className="px-6 py-3 bg-slate-950/60 border-b border-slate-800 flex items-center gap-2 overflow-x-auto shrink-0 select-none font-mono">
           {[
-            { id: 'overview', label: 'TỔNG QUAN & ĐIỀU KHIỂN', icon: Compass },
-            { id: 'units', label: 'ĐƠN VỊ BINH CHỦNG', icon: Users },
-            { id: 'buildings', label: 'CÔNG TRÌNH CĂN CỨ', icon: Building2 },
+            { id: 'overview', label: 'TỔNG QUAN & PHÍM TẮT', icon: Compass },
+            { id: 'units', label: `BINH CHỦNG (${unitList.length})`, icon: Users },
+            { id: 'buildings', label: `CÔNG TRÌNH (${buildingList.length})`, icon: Building2 },
             { id: 'techtree', label: 'CÂY CÔNG NGHỆ [T]', icon: Cpu },
-            { id: 'autoplay', label: 'TỰ ĐỘNG HÓA AUTO [B]', icon: Bot },
-            { id: 'presets', label: 'ĐA PHE & 8 NGƯỜI CHƠI', icon: Swords },
+            { id: 'autoplay', label: 'TỰ ĐỘNG AUTO [B]', icon: Bot },
+            { id: 'presets', label: 'ĐA PHE & 8P', icon: Swords },
           ].map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -482,13 +597,13 @@ export const GuideModal: React.FC<GuideModalProps> = ({
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as GuideTab)}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs md:text-sm font-bold transition-all shrink-0 cursor-pointer border ${
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs md:text-sm font-bold transition-all shrink-0 cursor-pointer border ${
                   isActive
                     ? 'bg-cyan-950 border-cyan-400 text-cyan-300 shadow-[0_0_12px_rgba(0,229,255,0.3)]'
                     : 'bg-slate-900/50 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
                 }`}
               >
-                <Icon className={`w-4 h-4 md:w-5 md:h-5 ${isActive ? 'text-cyan-400' : 'text-slate-500'}`} />
+                <Icon className={`w-4 h-4 ${isActive ? 'text-cyan-400' : 'text-slate-500'}`} />
                 <span>{tab.label}</span>
               </button>
             );
@@ -582,7 +697,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
                     { key: 'Cuộn Chuột', desc: 'Phóng to / Thu nhỏ góc nhìn chiến trường (Zoom 0.5x - 2.0x).' },
                   ].map((item, idx) => (
                     <div key={idx} className="p-3 rounded-xl border border-slate-800 bg-slate-900/50 flex items-start gap-3">
-                      <span className="px-2.5 py-1 rounded-lg bg-cyan-950 border border-cyan-800 text-cyan-300 font-bold shrink-0 text-xs md:text-sm">
+                      <span className="px-2.5 py-1 rounded-lg bg-cyan-950 border border-cyan-800 text-cyan-300 font-mono font-bold shrink-0 text-xs">
                         {item.key}
                       </span>
                       <span className="text-slate-200 text-xs md:text-sm leading-snug">{item.desc}</span>
@@ -629,301 +744,427 @@ export const GuideModal: React.FC<GuideModalProps> = ({
           {/* TAB 2: ĐƠN VỊ BINH CHỦNG */}
           {activeTab === 'units' && (
             <div className="space-y-4">
-              {/* Bộ lọc đơn vị */}
-              <div className="flex items-center gap-2.5 flex-wrap pb-3 border-b border-slate-800">
-                <span className="text-xs md:text-sm text-slate-300 font-bold uppercase mr-1">Bộ lọc nhánh:</span>
-                {[
-                  { id: 'all', label: 'Tất cả (10)' },
-                  { id: 'basic', label: 'Cơ bản (3)' },
-                  { id: 'science', label: 'Khoa học (3)' },
-                  { id: 'magic', label: 'Ma thuật (2)' },
-                  { id: 'monster', label: 'Quái vật (2)' },
-                ].map((f) => (
-                  <button
-                    key={f.id}
-                    onClick={() => setUnitFilter(f.id as any)}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs md:text-sm font-bold transition-all cursor-pointer border ${
-                      unitFilter === f.id
-                        ? 'bg-cyan-950 border-cyan-400 text-cyan-300 shadow-[0_0_8px_rgba(0,229,255,0.3)]'
-                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+              {/* Bộ lọc nhánh + ô tìm kiếm nhanh */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {[
+                    { id: 'all', label: `Tất cả (${unitCounts.all})` },
+                    { id: 'basic', label: `Cơ bản (${unitCounts.basic})` },
+                    { id: 'science', label: `Khoa học (${unitCounts.science})` },
+                    { id: 'magic', label: `Ma thuật (${unitCounts.magic})` },
+                    { id: 'monster', label: `Quái vật (${unitCounts.monster})` },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      onClick={() => setUnitFilter(f.id as any)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold transition-all cursor-pointer border ${
+                        unitFilter === f.id
+                          ? 'bg-cyan-950 border-cyan-400 text-cyan-300 shadow-[0_0_8px_rgba(0,229,255,0.25)]'
+                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="relative min-w-[220px] flex-1 max-w-xs">
+                  <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={unitSearch}
+                    onChange={(e) => setUnitSearch(e.target.value)}
+                    placeholder="Tìm tên hoặc kỹ năng đơn vị..."
+                    className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                  />
+                </div>
               </div>
 
-              {/* Grid 10 đơn vị */}
-              <div className="p-4 rounded-xl border border-amber-500/50 bg-amber-950/20 text-xs md:text-sm text-amber-100 leading-relaxed">
-                <span className="font-bold text-amber-300">⚡ Chuyên Hóa Tối Thượng (Sau khi đạt 19/19 Tech): </span>
-                Chọn duy nhất 1 trong 3 hướng: <span className="text-cyan-300 font-bold">Khoa Học</span> (Chiến Hạm &amp; Xe Pháo Lazer),{' '}
-                <span className="text-purple-300 font-bold">Ma Thuật</span> (Cấm Chú Pháp Sư &amp; Kiếm Tiên 3 cảnh giới Nguyên Anh / Hóa Thần / Độ Kiếp), hoặc{' '}
-                <span className="text-amber-300 font-bold">Quái Vật</span> (Siêu Titan &amp; Bọ Nữ Hoàng).
-              </div>
-
+              {/* Grid binh chủng */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {unitList
-                  .filter((u) => unitFilter === 'all' || u.category === unitFilter)
-                  .map((u) => {
-                    const cfg = unitsData[u.id];
-                    const name = cfg?.name || u.fallbackName;
-                    const desc = cfg?.description || u.fallbackDesc;
-                    const hp = cfg?.hp ?? u.hp;
-                    const speed = cfg?.speed ?? u.speed;
-                    const range = cfg?.attack_range ?? u.range;
-                    const dmg = cfg?.attack_damage ?? u.dmg;
-                    const cd = cfg?.attack_cooldown ?? u.cd;
-                    const minCost = cfg?.cost_minerals ?? u.minerals;
-                    const enCost = cfg?.cost_energy ?? u.energy;
-                    const trainTime = cfg?.training_time ?? u.time;
-                    const res = cfg?.resistances ?? u.res;
+                {filteredUnits.map((u) => {
+                  const cfg = unitsData[u.id];
+                  const name = cfg?.name || u.fallbackName;
+                  const desc = cfg?.description || u.fallbackDesc;
+                  const hp = cfg?.hp ?? u.hp;
+                  const speed = cfg?.speed ?? u.speed;
+                  const range = cfg?.attack_range ?? u.range;
+                  const dmg = cfg?.attack_damage ?? u.dmg;
+                  const cd = cfg?.attack_cooldown ?? u.cd;
+                  const minCost = cfg?.cost_minerals ?? u.minerals;
+                  const enCost = cfg?.cost_energy ?? u.energy;
+                  const trainTime = cfg?.training_time ?? u.time;
+                  const res = cfg?.resistances ?? u.res;
+                  const dmgMeta = damageTypeMeta[u.dmgType];
+                  const isEvolvedOnly =
+                    u.id === 'ForbiddenWarlock' ||
+                    u.id === 'Sage' ||
+                    u.id === 'SuperTitan' ||
+                    u.id.startsWith('Swordmaster');
 
-                    return (
-                      <div
-                        key={u.id}
-                        className="p-4 rounded-xl border border-slate-800 bg-slate-950/70 hover:border-cyan-500/50 transition-all flex flex-col justify-between shadow-sm"
-                      >
-                        <div>
-                          <div className="flex items-center justify-between mb-2">
-                            <span className="text-xs font-bold text-cyan-400 uppercase tracking-wider">
+                  const dmgText =
+                    u.id === 'VoidWarlock'
+                      ? '10% HP/s'
+                      : u.id === 'ForbiddenWarlock'
+                      ? '50% + 10%/s'
+                      : u.id === 'Sage'
+                      ? '50% + 12%/s'
+                      : u.id === 'BroodQueen'
+                      ? 'Triệu hồi'
+                      : `${dmg}`;
+
+                  const rangeCdText =
+                    u.id === 'BroodQueen'
+                      ? `Đẻ bọ ${cd}s`
+                      : `${range}px / ${cd}s`;
+
+                  return (
+                    <div
+                      key={u.id}
+                      className="p-4 rounded-xl border border-slate-800 bg-slate-950/75 hover:border-cyan-500/50 transition-all flex flex-col justify-between shadow-sm"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[11px] font-mono font-bold text-cyan-400 uppercase tracking-wider">
                               {u.categoryName}
                             </span>
-                            <span className="text-xs md:text-sm font-mono text-amber-300 font-bold bg-amber-950/40 border border-amber-900/60 px-2.5 py-0.5 rounded-lg">
-                              {minCost}💎 {enCost > 0 ? `${enCost}⚡` : ''} • {trainTime}s
-                            </span>
+                            {dmgMeta && (
+                              <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded border ${dmgMeta.badgeClass}`}>
+                                {dmgMeta.label}
+                              </span>
+                            )}
                           </div>
-
-                          <h4 className="text-base md:text-lg font-black text-white mb-1.5">{name}</h4>
-                          <p className="text-xs md:text-sm text-slate-200 mb-2.5 leading-relaxed">{desc}</p>
-
-                          {/* Đặc tính độc quyền */}
-                          <div className="text-xs md:text-sm text-cyan-200 bg-cyan-950/50 p-2.5 rounded-lg border border-cyan-800/60 mb-3.5 leading-relaxed">
-                            <span className="font-bold text-cyan-300">⚡ Đặc tính: </span>
-                            {u.special}
-                          </div>
+                          <span className="text-xs font-mono text-amber-300 font-bold bg-amber-950/40 border border-amber-900/60 px-2.5 py-0.5 rounded-lg">
+                            {isEvolvedOnly ? 'Tiến hóa / Biến dị' : `${minCost}💎${enCost > 0 ? ` ${enCost}⚡` : ''} • ${trainTime}s`}
+                          </span>
                         </div>
 
-                        <div>
-                          {/* Chỉ số chiến đấu */}
-                          <div className="grid grid-cols-4 gap-2 text-xs md:text-sm font-mono text-center mb-3 bg-slate-900/90 p-2.5 rounded-lg border border-slate-800">
-                            <div>
-                              <span className="text-slate-400 block text-xs font-sans font-bold">MÁU</span>
-                              <span className="text-emerald-400 font-black">{hp} HP</span>
-                            </div>
-                            <div>
-                              <span className="text-slate-400 block text-xs font-sans font-bold">SÁT THƯƠNG</span>
-                              <span className="text-rose-400 font-black">
-                                {u.id === 'VoidWarlock' ? '10%/s' : dmg}
-                              </span>
-                            </div>
-                            <div>
-                              <span className="text-slate-400 block text-xs font-sans font-bold">TẦM / HỒI</span>
-                              <span className="text-sky-300 font-black">{range}px / {cd}s</span>
-                            </div>
-                            <div>
-                              <span className="text-slate-400 block text-xs font-sans font-bold">TỐC ĐỘ</span>
-                              <span className="text-amber-300 font-black">{speed}</span>
-                            </div>
-                          </div>
+                        <h4 className="text-base md:text-lg font-black text-white mb-1">{name}</h4>
+                        <p className="text-xs md:text-sm text-slate-300 mb-3 leading-relaxed">{desc}</p>
 
-                          {/* Kháng 4 hệ */}
-                          <div className="flex items-center justify-between text-xs font-mono text-slate-300 border-t border-slate-800/80 pt-2.5">
-                            <span className="text-slate-400 font-bold">Kháng:</span>
-                            <span className="text-amber-400">Vật lý: {Math.round(res.physical * 100)}%</span>
-                            <span className="text-cyan-400">N.Lượng: {Math.round(res.energy * 100)}%</span>
-                            <span className="text-orange-400">Nổ: {Math.round(res.explosive * 100)}%</span>
-                            <span className="text-purple-400">M.Thuật: {Math.round(res.arcane * 100)}%</span>
-                          </div>
-
-                          {u.reqTech && (
-                            <div className="text-xs text-amber-300 mt-2 font-mono">
-                              * Yêu cầu công nghệ: <span className="font-bold underline">{u.reqTech}</span>
-                            </div>
-                          )}
+                        <div className="text-xs md:text-[13px] text-cyan-100 bg-cyan-950/40 px-3 py-2 rounded-lg border border-cyan-800/50 mb-3.5 leading-relaxed">
+                          <span className="font-bold text-cyan-300">⚡ Đặc tính: </span>
+                          {u.special}
                         </div>
                       </div>
-                    );
-                  })}
+
+                      <div className="space-y-2.5">
+                        {/* Chỉ số chiến đấu */}
+                        <div className="grid grid-cols-4 gap-2 text-xs font-mono text-center bg-slate-900/90 p-2.5 rounded-lg border border-slate-800">
+                          <div>
+                            <span className="text-slate-400 block text-[11px] font-sans font-bold">MÁU</span>
+                            <span className="text-emerald-400 font-black">{hp} HP</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[11px] font-sans font-bold">SÁT THƯƠNG</span>
+                            <span className="text-rose-400 font-black">{dmgText}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[11px] font-sans font-bold">TẦM / HỒI</span>
+                            <span className="text-sky-300 font-black">{rangeCdText}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[11px] font-sans font-bold">TỐC ĐỘ</span>
+                            <span className="text-amber-300 font-black">{speed}</span>
+                          </div>
+                        </div>
+
+                        {/* Kháng 4 hệ */}
+                        <div className="grid grid-cols-4 gap-1.5 text-[11px] font-mono text-center pt-1">
+                          <span className="px-1.5 py-1 rounded bg-slate-900/70 text-amber-300 border border-slate-800">
+                            V.Lý {Math.round(res.physical * 100)}%
+                          </span>
+                          <span className="px-1.5 py-1 rounded bg-slate-900/70 text-cyan-300 border border-slate-800">
+                            N.Lượng {Math.round(res.energy * 100)}%
+                          </span>
+                          <span className="px-1.5 py-1 rounded bg-slate-900/70 text-orange-300 border border-slate-800">
+                            Nổ {Math.round(res.explosive * 100)}%
+                          </span>
+                          <span className="px-1.5 py-1 rounded bg-slate-900/70 text-purple-300 border border-slate-800">
+                            M.Thuật {Math.round(res.arcane * 100)}%
+                          </span>
+                        </div>
+
+                        {u.reqTech && (
+                          <div className="text-xs text-amber-300 font-mono pt-0.5">
+                            * Yêu cầu: <span className="font-bold">{u.reqTech}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
+
+              {filteredUnits.length === 0 && (
+                <div className="p-8 text-center rounded-xl border border-slate-800 bg-slate-900/40 text-slate-400 text-sm">
+                  Không tìm thấy đơn vị nào phù hợp với &ldquo;{unitSearch}&rdquo;.
+                </div>
+              )}
             </div>
           )}
 
           {/* TAB 3: CÔNG TRÌNH CĂN CỨ */}
           {activeTab === 'buildings' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {buildingList.map((b) => {
-                const cfg = buildingsData[b.id];
-                const name = cfg?.name || b.fallbackName;
-                const desc = cfg?.description || b.fallbackDesc;
-                const hp = cfg?.hp ?? b.hp;
-                const minCost = cfg?.cost_minerals ?? b.minerals;
-                const enCost = cfg?.cost_energy ?? b.energy;
-                const buildTime = cfg?.build_time ?? b.time;
-                const res = cfg?.resistances ?? b.res;
-
-                return (
-                  <div
-                    key={b.id}
-                    className="p-4 rounded-xl border border-slate-800 bg-slate-950/70 hover:border-cyan-500/50 transition-all flex flex-col justify-between shadow-sm"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-base md:text-lg font-black text-cyan-400">{name}</span>
-                        <span className="text-xs md:text-sm font-mono text-amber-300 font-bold bg-amber-950/40 border border-amber-900/60 px-2.5 py-0.5 rounded-lg">
-                          {minCost}💎 {enCost > 0 ? `${enCost}⚡` : ''} • {buildTime}s
-                        </span>
-                      </div>
-                      <p className="text-xs md:text-sm text-slate-200 mb-3.5 leading-relaxed">{desc}</p>
-                    </div>
-
-                    <div>
-                      <div className="p-3 rounded-lg bg-slate-900/90 border border-slate-800 text-xs md:text-sm space-y-2 mb-3.5 font-mono">
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-400">Độ bền kết cấu:</span>
-                          <span className="text-emerald-400 font-black">{hp} HP</span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-400">Kích thước móng:</span>
-                          <span className="text-slate-200">{b.width} x {b.height} px</span>
-                        </div>
-                        {b.supply > 0 && (
-                          <div className="flex items-center justify-between">
-                            <span className="text-slate-400">Hỗ trợ dân số:</span>
-                            <span className="text-cyan-400 font-bold">+{b.supply} Supply</span>
-                          </div>
-                        )}
-                        {b.energyRate > 0 && (
-                          <div className="flex items-center justify-between">
-                            <span className="text-slate-400">Sản lượng năng lượng:</span>
-                            <span className="text-purple-400 font-bold">+{b.energyRate}⚡ / giây</span>
-                          </div>
-                        )}
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-400">Hệ thống vũ khí:</span>
-                          <span className="text-rose-300 font-semibold">{b.weapon}</span>
-                        </div>
-                      </div>
-
-                      {/* Kháng 4 hệ */}
-                      <div className="flex items-center justify-between text-xs font-mono text-slate-300 border-t border-slate-800/80 pt-2.5">
-                        <span className="text-slate-400 font-bold">Chỉ số giáp:</span>
-                        <span className="text-amber-400">Vật lý: {Math.round(res.physical * 100)}%</span>
-                        <span className="text-cyan-400">N.Lượng: {Math.round(res.energy * 100)}%</span>
-                        <span className="text-orange-400">Nổ: {Math.round(res.explosive * 100)}%</span>
-                        <span className="text-purple-400">M.Thuật: {Math.round(res.arcane * 100)}%</span>
-                      </div>
-                    </div>
+            <div className="space-y-6">
+              {[
+                {
+                  title: `🏗️ Hạ Tầng Căn Cứ (${staticBuildings.length})`,
+                  subtitle: 'Công trình cố định mở rộng lãnh thổ, sản xuất năng lượng, dân số và phòng thủ.',
+                  items: staticBuildings,
+                  isMobileGroup: false,
+                },
+                {
+                  title: `🚀 Công Trình Cơ Động Chuyên Hóa (${mobileBuildings.length})`,
+                  subtitle: 'Mở khóa sau khi chọn hướng Khoa Học (19/19 Tech). Có thể di chuyển & tấn công, Territory = 0.',
+                  items: mobileBuildings,
+                  isMobileGroup: true,
+                },
+              ].map((group) => (
+                <div key={group.title} className="space-y-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b border-slate-800">
+                    <h3 className="text-sm md:text-base font-black font-mono text-cyan-300">{group.title}</h3>
+                    <span className="text-xs text-slate-400">{group.subtitle}</span>
                   </div>
-                );
-              })}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {group.items.map((b) => {
+                      const cfg = buildingsData[b.id];
+                      const name = cfg?.name || b.fallbackName;
+                      const desc = cfg?.description || b.fallbackDesc;
+                      const hp = cfg?.hp ?? b.hp;
+                      const minCost = cfg?.cost_minerals ?? b.minerals;
+                      const enCost = cfg?.cost_energy ?? b.energy;
+                      const buildTime = cfg?.build_time ?? b.time;
+                      const res = cfg?.resistances ?? b.res;
+
+                      return (
+                        <div
+                          key={b.id}
+                          className="p-4 rounded-xl border border-slate-800 bg-slate-950/75 hover:border-cyan-500/50 transition-all flex flex-col justify-between shadow-sm"
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-2 mb-2">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-base md:text-lg font-black text-cyan-300">{name}</span>
+                                {group.isMobileGroup && (
+                                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-600/60">
+                                    DI ĐỘNG • TERRITORY 0
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-xs font-mono text-amber-300 font-bold bg-amber-950/40 border border-amber-900/60 px-2.5 py-0.5 rounded-lg shrink-0">
+                                {minCost}💎{enCost > 0 ? ` ${enCost}⚡` : ''} • {buildTime}s
+                              </span>
+                            </div>
+                            <p className="text-xs md:text-sm text-slate-300 mb-3.5 leading-relaxed">{desc}</p>
+                          </div>
+
+                          <div className="space-y-2.5">
+                            <div className="p-3 rounded-lg bg-slate-900/90 border border-slate-800 text-xs space-y-1.5 font-mono">
+                              <div className="flex items-center justify-between">
+                                <span className="text-slate-400">Độ bền &amp; Kích thước:</span>
+                                <span className="text-emerald-400 font-black">
+                                  {hp} HP <span className="text-slate-400 font-normal">({b.width}×{b.height}px)</span>
+                                </span>
+                              </div>
+                              {b.supply > 0 && (
+                                <div className="flex items-center justify-between">
+                                  <span className="text-slate-400">Hỗ trợ dân số:</span>
+                                  <span className="text-cyan-400 font-bold">+{b.supply} Supply</span>
+                                </div>
+                              )}
+                              {b.energyRate > 0 && (
+                                <div className="flex items-center justify-between">
+                                  <span className="text-slate-400">Sản lượng năng lượng:</span>
+                                  <span className="text-purple-400 font-bold">+{b.energyRate}⚡ / giây</span>
+                                </div>
+                              )}
+                              <div className="flex items-start justify-between gap-3">
+                                <span className="text-slate-400 shrink-0">Hệ thống vũ khí:</span>
+                                <span className="text-rose-300 font-semibold text-right">{b.weapon}</span>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-4 gap-1.5 text-[11px] font-mono text-center">
+                              <span className="px-1.5 py-1 rounded bg-slate-900/70 text-amber-300 border border-slate-800">
+                                V.Lý {Math.round(res.physical * 100)}%
+                              </span>
+                              <span className="px-1.5 py-1 rounded bg-slate-900/70 text-cyan-300 border border-slate-800">
+                                N.Lượng {Math.round(res.energy * 100)}%
+                              </span>
+                              <span className="px-1.5 py-1 rounded bg-slate-900/70 text-orange-300 border border-slate-800">
+                                Nổ {Math.round(res.explosive * 100)}%
+                              </span>
+                              <span className="px-1.5 py-1 rounded bg-slate-900/70 text-purple-300 border border-slate-800">
+                                M.Thuật {Math.round(res.arcane * 100)}%
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
 
           {/* TAB 4: CÂY CÔNG NGHỆ */}
           {activeTab === 'techtree' && (
             <div className="space-y-6">
-              <div className="p-4 rounded-xl border border-sky-800/60 bg-sky-950/25 text-xs md:text-sm text-sky-200 leading-relaxed">
-                <span className="font-bold text-sky-300">💡 Cơ Chế Nghiên Cứu Đa Nhánh Đồng Thời: </span>
-                Cây công nghệ chia làm 4 nhánh độc lập. Bạn hoàn toàn có thể nghiên cứu song song nhiều công nghệ
-                cùng lúc nếu chúng thuộc các nhánh khác nhau (ví dụ: vừa nghiên cứu Khoa Học vừa nghiên cứu Ma Thuật)!
+              {/* Lộ trình tiến hóa 3 giai đoạn */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs md:text-sm">
+                <div className="p-3.5 rounded-xl border border-sky-700/60 bg-sky-950/25">
+                  <div className="font-mono font-bold text-sky-300 mb-1">1. 19 Công Nghệ Bắt Buộc</div>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Chia thành 4 nhánh (Khoa Học, Ma Thuật, Quái Vật, Hậu Cần). Có thể nghiên cứu song song 4 nhánh khác nhau cùng lúc.
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-xl border border-amber-500/60 bg-amber-950/25">
+                  <div className="font-mono font-bold text-amber-300 mb-1">2. Chọn 1/3 Chuyên Hóa</div>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Đủ <span className="font-bold text-amber-200">19/19 tech</span> sẽ mở khóa tab <span className="font-mono text-amber-300">MỞ RỘNG</span>. Chọn duy nhất 1 hướng (2 hướng kia khóa vĩnh viễn).
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-xl border border-emerald-600/60 bg-emerald-950/25">
+                  <div className="font-mono font-bold text-emerald-300 mb-1">3. {extendedTechs.length} Nâng Cấp Mở Rộng</div>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Cường hóa chuyên sâu cho Chiến Hạm, Cấm Chú Pháp Sư, Kiếm Tiên (Nguyên Anh/Hóa Thần/Độ Kiếp), Siêu Titan &amp; Bọ Nữ Hoàng.
+                  </p>
+                </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-amber-500/50 bg-amber-950/20 text-xs md:text-sm text-amber-100 leading-relaxed">
-                <span className="font-bold text-amber-300">⚡ Chuyên Hóa Tối Thượng (Sau khi đạt 19/19 Tech): </span>
-                Chọn duy nhất 1 trong 3 hướng: <span className="text-cyan-300 font-bold">Khoa Học</span> (Chiến Hạm &amp; Xe Pháo Lazer),{' '}
-                <span className="text-purple-300 font-bold">Ma Thuật</span> (Cấm Chú Pháp Sư &amp; Kiếm Tiên 3 cảnh giới Nguyên Anh / Hóa Thần / Độ Kiếp), hoặc{' '}
-                <span className="text-amber-300 font-bold">Quái Vật</span> (Siêu Titan &amp; Bọ Nữ Hoàng).
+              {/* Phần A: 4 Nhánh Bắt Buộc (19 Tech) */}
+              <div>
+                <h3 className="text-sm font-mono font-black text-cyan-300 uppercase tracking-wider mb-3">
+                  A. 4 Nhánh Công Nghệ Bắt Buộc ({baseTechs.length} Nâng Cấp)
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {[
+                    {
+                      key: 'science',
+                      title: '1. NHÁNH KHOA HỌC (SCIENCE)',
+                      border: 'border-cyan-800/60 bg-cyan-950/20',
+                      titleColor: 'text-cyan-300',
+                      nameColor: 'text-cyan-400',
+                      icon: <Zap className="w-4 h-4 text-cyan-400" />,
+                    },
+                    {
+                      key: 'magic',
+                      title: '2. NHÁNH MA THUẬT (MAGIC)',
+                      border: 'border-purple-800/60 bg-purple-950/20',
+                      titleColor: 'text-purple-300',
+                      nameColor: 'text-purple-400',
+                      icon: <Sparkles className="w-4 h-4 text-purple-400" />,
+                    },
+                    {
+                      key: 'monster',
+                      title: '3. NHÁNH QUÁI VẬT (MONSTER)',
+                      border: 'border-emerald-800/60 bg-emerald-950/20',
+                      titleColor: 'text-emerald-300',
+                      nameColor: 'text-emerald-400',
+                      icon: <Flame className="w-4 h-4 text-emerald-400" />,
+                    },
+                    {
+                      key: 'logistics',
+                      title: '4. HẬU CẦN & VŨ TRANG (LOGISTICS)',
+                      border: 'border-amber-800/60 bg-amber-950/20',
+                      titleColor: 'text-amber-300',
+                      nameColor: 'text-amber-400',
+                      icon: <Gem className="w-4 h-4 text-amber-400" />,
+                    },
+                  ].map((branch) => {
+                    const items = baseTechs.filter((t) => t.majorBranch === branch.key);
+                    return (
+                      <div key={branch.key} className={`p-4 rounded-xl border ${branch.border}`}>
+                        <h4 className={`text-sm font-mono font-bold ${branch.titleColor} mb-3 flex items-center justify-between`}>
+                          <span className="flex items-center gap-2">
+                            {branch.icon} {branch.title}
+                          </span>
+                          <span className="text-xs text-slate-400">{items.length} tech</span>
+                        </h4>
+                        <ul className="space-y-2 text-xs md:text-[13px] text-slate-200">
+                          {items.map((t) => (
+                            <li key={t.id} className="p-2.5 rounded-lg bg-slate-900/75 border border-slate-800/90 leading-relaxed">
+                              <div className="flex items-center justify-between gap-2 mb-0.5">
+                                <span className={`font-bold ${branch.nameColor}`}>{t.name}</span>
+                                <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                                  {t.minerals}💎 {t.energy}⚡ • {t.time}s
+                                </span>
+                              </div>
+                              <p className="text-slate-300 text-xs">{t.desc}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Nhánh 1: Khoa học */}
-                <div className="p-4 rounded-xl border border-cyan-800/60 bg-cyan-950/20">
-                  <h4 className="text-sm md:text-base font-bold text-cyan-300 mb-3 flex items-center gap-2">
-                    <Zap className="w-5 h-5 text-cyan-400" /> 1. NHÁNH KHOA HỌC (SCIENCE)
-                  </h4>
-                  <ul className="space-y-2.5 text-xs md:text-sm text-slate-200">
-                    <li className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-cyan-400">Tụ Quang Lượng Tử (Focused Laser):</span> Mở khóa SIEGE // LASER MARKSMAN & tăng +25% sát thương Energy toàn quân.
-                    </li>
-                    <li className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-cyan-400">Khiên Lượng Tử (Energy Shielding):</span> Mở khóa VANGUARD // SHIELDER & tăng +40% Kháng Năng Lượng toàn quân.
-                    </li>
-                    <li className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-cyan-400">Bệ Phóng Rocket (Dark Matter Rockets):</span> Mở khóa DARK TECH // ROCKETEER & đòn bắn TURRET TOWER chuyển sang Nổ AoE 40px.
-                    </li>
-                    <li className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-cyan-400">Khung Titan (Titan Alloy Plating):</span> Tăng +35% Kháng Vật Lý toàn quân và +30% Máu toàn bộ Công Trình.
-                    </li>
-                  </ul>
+              {/* Phần B: Bảng Mở Rộng & Chuyên Hóa (14 Tech) */}
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <h3 className="text-sm font-mono font-black text-amber-300 uppercase tracking-wider flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-amber-400" /> B. Bảng Mở Rộng Sau Chuyên Hóa ({extendedTechs.length} Nâng Cấp)
+                  </h3>
+                  <span className="text-xs text-slate-400">
+                    Mở khóa trong tab <span className="font-mono text-amber-300 font-bold">MỞ RỘNG</span> của Cây Công Nghệ [T]
+                  </span>
                 </div>
 
-                {/* Nhánh 2: Ma thuật */}
-                <div className="p-4 rounded-xl border border-purple-800/60 bg-purple-950/20">
-                  <h4 className="text-sm md:text-base font-bold text-purple-300 mb-3 flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-purple-400" /> 2. NHÁNH MA THUẬT (MAGIC)
-                  </h4>
-                  <ul className="space-y-2.5 text-xs md:text-sm text-slate-200">
-                    <li className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-purple-400">Ngự Kiếm Thuật (Celestial Swords):</span> Mở khóa CELESTIAL // SWORDMASTER (7 phi kiếm Arcane xuyên giáp).
-                    </li>
-                    <li className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-purple-400">Kim Cang Hộ Thể (Golden Bell Shield):</span> Tăng +40% Kháng Ma Thuật/Năng Lượng và tự hồi phục +3 HP/giây.
-                    </li>
-                    <li className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-purple-400">Chú Ấn Ăn Mòn (Corrosive Curse):</span> Đòn đánh toàn quân làm tan chảy vĩnh viễn mọi chỉ số Kháng của kẻ địch.
-                    </li>
-                    <li className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-purple-400">Bộc Phá Hư Không (Void Cataclysm):</span> Mở khóa VOID // SHADOW WARLOCK (Triệu hồi pháp trận đốt 10% Max HP/giây).
-                    </li>
-                  </ul>
-                </div>
-
-                {/* Nhánh 3: Quái vật */}
-                <div className="p-4 rounded-xl border border-emerald-800/60 bg-emerald-950/20">
-                  <h4 className="text-sm md:text-base font-bold text-emerald-300 mb-3 flex items-center gap-2">
-                    <Flame className="w-5 h-5 text-emerald-400" /> 3. NHÁNH QUÁI VẬT (MONSTER)
-                  </h4>
-                  <ul className="space-y-2.5 text-xs md:text-sm text-slate-200">
-                    <li className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-emerald-400">Vảy Cổ Đại (Primeval Scales):</span> Tăng +35% Kháng Vật Lý và +20% Lượng Máu tối đa của toàn quân.
-                    </li>
-                    <li className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-emerald-400">Biến Dị Khổng Lồ (Behemoth Mutation):</span> Mở khóa BEHEMOTH // TITAN (650 HP, dậm chấn động diện rộng).
-                    </li>
-                    <li className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-emerald-400">Bọ Độc Axit (Acid Banelings):</span> Mở khóa SWARM // ACID BANELING (Tự nổ AoE 70px x2 sát thương công trình).
-                    </li>
-                    <li className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-emerald-400">Bầy Đàn Phân Hạch (Hive Proliferation):</span> Giảm -35% Chi Phí và Thời Gian sản xuất toàn bộ binh chủng!
-                    </li>
-                  </ul>
-                </div>
-
-                {/* Nhánh 4: Kinh tế & Phụ trợ */}
-                <div className="p-4 rounded-xl border border-amber-800/60 bg-amber-950/20">
-                  <h4 className="text-sm md:text-base font-bold text-amber-300 mb-3 flex items-center gap-2">
-                    <Gem className="w-5 h-5 text-amber-400" /> 4. KINH TẾ & PHỤ TRỢ (LOGISTICS)
-                  </h4>
-                  <ul className="space-y-2.5 text-xs md:text-sm text-slate-200">
-                    <li className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-amber-400">Khoan Quang Học (Optical Drills):</span> ENGINEER // WORKER đào nhanh hơn và tăng sức chứa quặng (10 ➔ 15).
-                    </li>
-                    <li className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-amber-400">Lò Phản Ứng Siêu Nạp (Overcharged Reactors):</span> Tăng +50% sản lượng năng lượng của POWER REACTOR.
-                    </li>
-                    <li className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-amber-400">Bản Vẽ Gia Cố (Fortified Blueprints):</span> Tăng +30% Máu công trình và tốc độ thi công.
-                    </li>
-                    <li className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-amber-400">Đạn Từ Tính (Magnetic Rounds):</span> Tăng tầm bắn cho MARKSMAN // RIFLEMAN và TURRET TOWER.
-                    </li>
-                    <li className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-amber-400">Động Cơ Tăng Tốc (Exo Boosters):</span> Toàn quân di chuyển nhanh hơn +20%.
-                    </li>
-                    <li className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 leading-relaxed">
-                      <span className="font-bold text-amber-400">Kích Nạp Quá Tải (Overload Strike):</span> Tăng +66% tốc độ bắn cho TURRET TOWER & HQ COMMAND CENTER.
-                    </li>
-                  </ul>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {[
+                    {
+                      spec: 'science' as const,
+                      title: '🔬 HƯỚNG KHOA HỌC',
+                      summary: 'Chiến Hạm (tự sinh 2 Vanguard + 2 Laser + 2 Rocket trong giới hạn Supply) & Xe Pháo Lazer.',
+                      border: 'border-cyan-700/60 bg-cyan-950/15',
+                      titleColor: 'text-cyan-300',
+                    },
+                    {
+                      spec: 'magic' as const,
+                      title: '🔮 HƯỚNG MA THUẬT',
+                      summary: 'Cấm Chú Pháp Sư & Hiền Giả + Kiếm Tiên tu vi (8/9/10 kiếm, 30%/40%/50% tỉ lệ thu hồi kiếm khí đánh tiếp).',
+                      border: 'border-purple-700/60 bg-purple-950/15',
+                      titleColor: 'text-purple-300',
+                    },
+                    {
+                      spec: 'monster' as const,
+                      title: '🧬 HƯỚNG QUÁI VẬT',
+                      summary: 'Siêu Titan (nhận tối đa 5% MaxHP/đòn, chấn động AoE) & Bọ Nữ Hoàng (đẻ bọ mỗi 12s trong giới hạn Supply).',
+                      border: 'border-amber-700/60 bg-amber-950/15',
+                      titleColor: 'text-amber-300',
+                    },
+                  ].map((group) => {
+                    const items = extendedTechs.filter((t) => t.requiredSpecialization === group.spec);
+                    return (
+                      <div key={group.spec} className={`p-4 rounded-xl border ${group.border} flex flex-col gap-3`}>
+                        <div className="pb-2.5 border-b border-slate-700/80">
+                          <h4 className={`text-sm font-mono font-black ${group.titleColor} flex items-center justify-between`}>
+                            <span>{group.title}</span>
+                            <span className="text-[11px] text-slate-400">{items.length} tech</span>
+                          </h4>
+                          <p className="text-xs text-slate-300 mt-1 leading-relaxed">{group.summary}</p>
+                        </div>
+                        <ul className="space-y-2 text-xs">
+                          {items.map((t) => (
+                            <li key={t.id} className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 leading-relaxed">
+                              <div className="flex items-center justify-between gap-2 mb-0.5">
+                                <span className={`font-bold ${group.titleColor}`}>{t.name}</span>
+                                <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                                  {t.minerals}💎 {t.energy}⚡
+                                </span>
+                              </div>
+                              <p className="text-slate-300">{t.desc}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -933,7 +1174,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
           {activeTab === 'autoplay' && (
             <div className="space-y-5">
               <div className="p-4 rounded-xl border border-emerald-800/60 bg-emerald-950/20">
-                <h4 className="text-sm md:text-base font-bold text-emerald-300 mb-2 flex items-center gap-2">
+                <h4 className="text-sm md:text-base font-bold text-emerald-300 mb-2 flex items-center gap-2 font-mono">
                   <Bot className="w-5 h-5 text-emerald-400" /> CƠ CHẾ LẬP TRÌNH TỰ ĐỘNG (AUTO-PLAY BOT):
                 </h4>
                 <p className="text-xs md:text-sm text-slate-200 leading-relaxed">
@@ -943,16 +1184,9 @@ export const GuideModal: React.FC<GuideModalProps> = ({
                 </p>
               </div>
 
-              <div className="p-4 rounded-xl border border-amber-500/50 bg-amber-950/20 text-xs md:text-sm text-amber-100 leading-relaxed">
-                <span className="font-bold text-amber-300">⚡ Chuyên Hóa Tối Thượng (Sau khi đạt 19/19 Tech): </span>
-                Chọn duy nhất 1 trong 3 hướng: <span className="text-cyan-300 font-bold">Khoa Học</span> (Chiến Hạm &amp; Xe Pháo Lazer),{' '}
-                <span className="text-purple-300 font-bold">Ma Thuật</span> (Cấm Chú Pháp Sư &amp; Kiếm Tiên 3 cảnh giới Nguyên Anh / Hóa Thần / Độ Kiếp), hoặc{' '}
-                <span className="text-amber-300 font-bold">Quái Vật</span> (Siêu Titan &amp; Bọ Nữ Hoàng).
-              </div>
-
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="p-4 rounded-xl border border-slate-800 bg-slate-950/60">
-                  <h5 className="text-xs md:text-sm font-bold text-cyan-300 uppercase mb-2 flex items-center gap-2">
+                  <h5 className="text-xs md:text-sm font-mono font-bold text-cyan-300 uppercase mb-2 flex items-center gap-2">
                     <Layers className="w-4 h-4 text-cyan-400" /> 1. Thẻ Nhiệm Vụ (Action Cards):
                   </h5>
                   <p className="text-xs md:text-sm text-slate-200 leading-relaxed mb-3">
@@ -967,7 +1201,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
                 </div>
 
                 <div className="p-4 rounded-xl border border-slate-800 bg-slate-950/60">
-                  <h5 className="text-xs md:text-sm font-bold text-amber-300 uppercase mb-2 flex items-center gap-2">
+                  <h5 className="text-xs md:text-sm font-mono font-bold text-amber-300 uppercase mb-2 flex items-center gap-2">
                     <Shield className="w-4 h-4 text-amber-400" /> 2. Tuyến Phòng Thủ TURRET TOWER (Defense Line):
                   </h5>
                   <p className="text-xs md:text-sm text-slate-200 leading-relaxed mb-3">
@@ -980,10 +1214,15 @@ export const GuideModal: React.FC<GuideModalProps> = ({
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-800 bg-slate-900/50 text-xs md:text-sm text-slate-200 leading-relaxed">
-                <span className="font-bold text-cyan-400">⭐ Hàng Đợi Công Nghệ Ưu Tiên [★]: </span>
-                Khi xem Cây Công Nghệ [T], bạn có thể đánh dấu sao vào các công nghệ quan trọng (ví dụ: Laser, Tên lửa, Phi kiếm).
-                Thẻ Auto "Nâng cấp Cây Công Nghệ" sẽ ưu tiên chi tiền nghiên cứu chính xác các công nghệ được đánh dấu này trước tiên!
+              <div className="p-4 rounded-xl border border-amber-500/40 bg-amber-950/15 text-xs md:text-sm text-slate-200 leading-relaxed space-y-2">
+                <div>
+                  <span className="font-bold text-amber-300 font-mono">⭐ Hàng Đợi Công Nghệ Ưu Tiên &amp; Bảng Mở Rộng: </span>
+                  Trong Cây Công Nghệ <span className="font-mono text-cyan-300 font-bold">[T]</span>, đánh dấu <span className="text-amber-300 font-bold">⭐ ƯU TIÊN</span> để thẻ Auto ưu tiên nâng đúng thứ tự bạn muốn.
+                </div>
+                <p className="text-xs text-slate-300">
+                  • Phải đánh dấu ưu tiên (hoặc đã mở khóa) xong toàn bộ <strong>19/19 công nghệ bắt buộc</strong> thì mới có thể chọn <strong>⭐ Ưu tiên</strong> trước cho các thẻ trong tab <span className="font-mono text-amber-300">MỞ RỘNG</span>.<br />
+                  • Khi đủ 19/19 Tech, Auto-Play sẽ tự chọn hướng chuyên hóa theo cài đặt <span className="font-mono text-cyan-300">Hướng Chuyên Hóa Ưu Tiên</span> (hoặc tự suy ra từ thẻ mở rộng bạn đã gắn sao) rồi tiếp tục nâng các công nghệ mở rộng.
+                </p>
               </div>
             </div>
           )}

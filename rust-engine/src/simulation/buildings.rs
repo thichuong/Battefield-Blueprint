@@ -35,9 +35,13 @@ pub fn apply_tech_bonuses_to_unit(unit: &mut Unit, team_tech: &TechTreeState) {
         unit.hp += 30.0;
         unit.max_hp += 30.0;
     }
-    if u_type == UnitType::ForbiddenWarlock && team_tech.forbidden_vitality {
-        unit.max_hp *= 1.45;
-        unit.hp *= 1.45;
+    if matches!(
+        u_type,
+        UnitType::VoidWarlock | UnitType::ForbiddenWarlock | UnitType::Sage
+    ) && team_tech.mage_arcane_barrier
+    {
+        unit.max_shield = unit.max_shield.max(120.0);
+        unit.shield = unit.shield.max(120.0);
     }
     if u_type == UnitType::SuperTitan && team_tech.super_titan_colossus {
         unit.max_hp *= 1.40;
@@ -325,7 +329,13 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
         let my_faction = factions[b_team.index() % 8];
 
         let b_cfg = engine.config.get_building(b_type);
-        let range = b_cfg.map(|c| c.turret_range).unwrap_or(0.0);
+        let base_range = b_cfg.map(|c| c.turret_range).unwrap_or(0.0);
+        let range = if b_type == BuildingType::TurretTower && b_team_tech.turret_long_range_optics
+        {
+            base_range * 1.40
+        } else {
+            base_range
+        };
         let base_damage = b_cfg.map(|c| c.turret_damage).unwrap_or(0.0);
         let b_width = b_cfg.map(|c| c.width).unwrap_or(60.0);
         let b_height = b_cfg.map(|c| c.height).unwrap_or(60.0);
@@ -485,12 +495,22 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
             let is_worker_near = engineer_pos.iter().any(|(t, x, y)| {
                 *t == b.team && ((*x - b.x).powi(2) + (*y - b.y).powi(2)) <= worker_build_range_sq
             });
-            let next_progress = calculate_building_construction_step(
+            let raw_progress = calculate_building_construction_step(
                 b.build_progress,
                 b.under_attack_timer,
                 is_worker_near,
                 dt,
             );
+            let build_mult =
+                if b_type == BuildingType::LaserArtillery && b_team_tech.laser_artillery_rapid_assembly
+                {
+                    2.0
+                } else {
+                    1.0
+                };
+            let next_progress =
+                (b.build_progress + (raw_progress - b.build_progress).max(0.0) * build_mult)
+                    .min(1.0);
             let added_hp = b.max_hp * (next_progress - b.build_progress).max(0.0);
             b.build_progress = next_progress;
             b.hp = (b.hp + added_hp).min(b.max_hp * b.build_progress);
@@ -722,6 +742,7 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                                             visual: ProjectileVisual::Laser,
                                             angle: 0.0,
                                             shooter_id: None,
+                                            is_returning: false,
                                         });
                                     } else {
                                         // Chiến hạm: bắn tên lửa rocket AoE
@@ -758,6 +779,7 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                                             visual: ProjectileVisual::Rocket,
                                             angle,
                                             shooter_id: None,
+                                            is_returning: false,
                                         });
                                     }
                                 }
@@ -846,6 +868,7 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                         visual,
                         angle,
                         shooter_id: None,
+                        is_returning: false,
                     });
                 }
             }
@@ -1006,6 +1029,10 @@ fn parse_unit_type_from_str(s: &str) -> Option<UnitType> {
         "ForbiddenWarlock" => Some(UnitType::ForbiddenWarlock),
         "SuperTitan" => Some(UnitType::SuperTitan),
         "BroodQueen" => Some(UnitType::BroodQueen),
+        "Sage" => Some(UnitType::Sage),
+        "SwordmasterNascentSoul" => Some(UnitType::SwordmasterNascentSoul),
+        "SwordmasterSpiritSevering" => Some(UnitType::SwordmasterSpiritSevering),
+        "SwordmasterTribulation" => Some(UnitType::SwordmasterTribulation),
         _ => None,
     }
 }
@@ -1139,6 +1166,7 @@ pub fn process_building_combat_with_factions(
             visual,
             angle,
             shooter_id: None,
+            is_returning: false,
         })
     } else {
         None

@@ -1159,6 +1159,7 @@ fn test_unit_death_and_acid_baneling_spawn_particles_and_reset_clears() {
         visual: ProjectileVisual::Bullet,
         angle: 0.0,
         shooter_id: None,
+        is_returning: false,
     });
 
     update_projectiles(&mut engine, 0.05);
@@ -1854,17 +1855,180 @@ fn test_taoist_swordmaster_cultivation_realms() {
             visual: ProjectileVisual::FlyingSword,
             angle: 0.0,
             shooter_id: Some(20),
+            is_returning: false,
         });
         update_projectiles(&mut engine, 0.05);
     }
 
+    assert_eq!(engine.units[0].unit_type, UnitType::SwordmasterTribulation);
     assert_eq!(engine.units[0].cultivation_realm, 3);
+    assert_eq!(engine.units[0].attack_damage, 52.0);
+    engine.projectiles.clear();
+    engine.units[0].flying_swords = 0;
     // Ở Độ Kiếp: mỗi 1s sạc 4 kiếm, tối đa 10 kiếm
     update_units(&mut engine, 1.05);
     assert_eq!(engine.units[0].flying_swords, 4);
     update_units(&mut engine, 1.05);
     update_units(&mut engine, 1.05);
     assert_eq!(engine.units[0].flying_swords, 10);
+
+    // Kiểm tra swordmaster_immortal_body áp dụng +25% Max HP khi đột phá lên Nguyên Anh
+    engine.player_tech.swordmaster_immortal_body = true;
+    let mut sm2 = engine.config.create_unit(
+        200,
+        Team::Player,
+        UnitType::TaoistSwordmaster,
+        200.0,
+        200.0,
+    );
+    sm2.flying_swords = 5;
+    engine.units.push(sm2);
+    let mut e2 = engine
+        .config
+        .create_unit(201, Team::Enemy, UnitType::Rifleman, 260.0, 200.0);
+    e2.hp = 1.0;
+    engine.units.push(e2);
+    engine.projectiles.push(Projectile {
+        id: 250,
+        team: Team::Player,
+        x: 260.0,
+        y: 200.0,
+        prev_x: 260.0,
+        prev_y: 200.0,
+        target_x: 260.0,
+        target_y: 200.0,
+        speed: 1100.0,
+        damage: 50.0,
+        damage_type: DamageType::Arcane,
+        aoe_radius: 0.0,
+        is_laser: false,
+        lifetime: 0.0,
+        is_melee: false,
+        building_damage_mult: 1.0,
+        visual: ProjectileVisual::FlyingSword,
+        angle: 0.0,
+        shooter_id: Some(200),
+        is_returning: false,
+    });
+    update_projectiles(&mut engine, 0.05);
+    let sm2_after = engine.units.iter().find(|u| u.id == 200).unwrap();
+    assert_eq!(sm2_after.unit_type, UnitType::SwordmasterNascentSoul);
+    assert!((sm2_after.max_hp - 210.0 * 1.25).abs() < 0.01);
+}
+
+#[test]
+fn test_taoist_swordmaster_sword_return_by_realm() {
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    engine.projectiles.clear();
+
+    // Kiểm tra tỉ lệ mặc định theo 4 cảnh giới: 0% / 30% / 40% / 50%
+    assert_eq!(
+        engine.config.specialization.swordmaster_sword_return_chance,
+        [0.0, 0.30, 0.40, 0.50]
+    );
+
+    // 1. Base TaoistSwordmaster (tu vi 0): tỉ lệ 0% -> không bao giờ quay về
+    let mut base_sm = engine.config.create_unit(
+        1,
+        Team::Player,
+        UnitType::TaoistSwordmaster,
+        100.0,
+        200.0,
+    );
+    base_sm.flying_swords = 3;
+    engine.units.push(base_sm);
+
+    let mut target1 = engine
+        .config
+        .create_unit(2, Team::Enemy, UnitType::BehemothTitan, 200.0, 200.0);
+    target1.hp = 500.0;
+    engine.units.push(target1);
+
+    engine.projectiles.push(Projectile {
+        id: 10,
+        team: Team::Player,
+        x: 200.0,
+        y: 200.0,
+        prev_x: 200.0,
+        prev_y: 200.0,
+        target_x: 200.0,
+        target_y: 200.0,
+        speed: 1100.0,
+        damage: 40.0,
+        damage_type: DamageType::Arcane,
+        aoe_radius: 0.0,
+        is_laser: false,
+        lifetime: 1.0,
+        is_melee: false,
+        building_damage_mult: 1.0,
+        visual: ProjectileVisual::FlyingSword,
+        angle: 0.0,
+        shooter_id: Some(1),
+        is_returning: false,
+    });
+    update_projectiles(&mut engine, 0.05);
+    assert!(engine.projectiles.is_empty());
+    assert_eq!(engine.units[0].flying_swords, 3);
+
+    // 2. Sau khi tăng tu vi (Nguyên Anh / Hóa Thần / Độ Kiếp): kiếm khí quay trở về để đánh tiếp
+    engine.config.specialization.swordmaster_sword_return_chance = [0.0, 1.0, 1.0, 1.0];
+    let mut nascent = engine.config.create_unit(
+        3,
+        Team::Player,
+        UnitType::SwordmasterNascentSoul,
+        100.0,
+        300.0,
+    );
+    nascent.flying_swords = 4;
+    engine.units.push(nascent);
+
+    let mut target2 = engine
+        .config
+        .create_unit(4, Team::Enemy, UnitType::BehemothTitan, 200.0, 300.0);
+    target2.hp = 500.0;
+    engine.units.push(target2);
+
+    engine.projectiles.push(Projectile {
+        id: 11,
+        team: Team::Player,
+        x: 200.0,
+        y: 300.0,
+        prev_x: 200.0,
+        prev_y: 300.0,
+        target_x: 200.0,
+        target_y: 300.0,
+        speed: 1100.0,
+        damage: 44.0,
+        damage_type: DamageType::Arcane,
+        aoe_radius: 0.0,
+        is_laser: false,
+        lifetime: 1.0,
+        is_melee: false,
+        building_damage_mult: 1.0,
+        visual: ProjectileVisual::FlyingSword,
+        angle: 0.0,
+        shooter_id: Some(3),
+        is_returning: false,
+    });
+
+    // Tick 1: Đánh trúng địch -> chuyển sang trạng thái quay trở về
+    update_projectiles(&mut engine, 0.05);
+    assert_eq!(engine.projectiles.len(), 1);
+    assert!(engine.projectiles[0].is_returning);
+    let hp_after_hit = engine.units.iter().find(|u| u.id == 4).unwrap().hp;
+    assert!(hp_after_hit < 500.0);
+
+    // Tick 2..4: Kiếm khí bay về tới chủ nhân -> cộng lại flying_swords để đánh tiếp, không gây sát thương lại khi đang về
+    for _ in 0..4 {
+        update_projectiles(&mut engine, 0.05);
+    }
+    assert!(engine.projectiles.is_empty());
+    let sm_after = engine.units.iter().find(|u| u.id == 3).unwrap();
+    assert_eq!(sm_after.flying_swords, 5);
+    let hp_after_return = engine.units.iter().find(|u| u.id == 4).unwrap().hp;
+    assert!((hp_after_return - hp_after_hit).abs() < 0.001);
 }
 
 #[test]
@@ -2030,6 +2194,8 @@ fn test_extended_specialization_tech_gating_and_science_effects() {
         "warship_rapid_deploy",
         "warship_reinforced_hull",
         "warship_heavy_ordnance",
+        "laser_artillery_rapid_assembly",
+        "turret_long_range_optics",
     ] {
         assert!(process_start_research(
             &mut engine.player_tech,
@@ -2050,6 +2216,8 @@ fn test_extended_specialization_tech_gating_and_science_effects() {
     assert!(engine.player_tech.warship_rapid_deploy);
     assert!(engine.player_tech.warship_reinforced_hull);
     assert!(engine.player_tech.warship_heavy_ordnance);
+    assert!(engine.player_tech.laser_artillery_rapid_assembly);
+    assert!(engine.player_tech.turret_long_range_optics);
 
     // HP Warship tăng +40%
     assert!(
@@ -2057,49 +2225,182 @@ fn test_extended_specialization_tech_gating_and_science_effects() {
         "Warship HP phải tăng 40%"
     );
 
-    // Warship triển khai quân nhanh hơn (-35% thời gian)
-    update_buildings(&mut engine, 0.1);
+    // LaserArtillery xây nhanh gấp đôi (-50% thời gian xây dựng)
+    let mut laser_tank = engine.config.create_building(
+        2,
+        Team::Player,
+        BuildingType::LaserArtillery,
+        350.0,
+        350.0,
+        false,
+    );
+    laser_tank.build_progress = 0.05;
+    engine.buildings.push(laser_tank);
+
+    // TurretTower tăng +40% tầm bắn (250 -> 350), bắn trúng mục tiêu ở khoảng cách 320px
+    let mut turret = engine.config.create_building(
+        3,
+        Team::Player,
+        BuildingType::TurretTower,
+        500.0,
+        500.0,
+        true,
+    );
+    turret.current_cooldown = 0.0;
+    engine.buildings.push(turret);
+
+    let target = engine
+        .config
+        .create_unit(99, Team::Enemy, UnitType::Rifleman, 820.0, 500.0);
+    engine.units.push(target);
+
+    // Warship triển khai quân nhanh hơn (-35% thời gian) + LaserArtillery tăng tiến độ x2 + Turret bắn xa 320px
+    update_buildings(&mut engine, 1.0);
     assert!(
         engine.units.len() >= 6,
         "Warship phải tự sản xuất đội lính nhanh hơn sau nâng cấp Triển Khai Thần Tốc"
+    );
+    let lt_progress = engine
+        .buildings
+        .iter()
+        .find(|b| b.id == 2)
+        .unwrap()
+        .build_progress;
+    let expected_lt = 0.05 + crate::config::BUILD_SPEED_BASE * 1.0 * 2.0;
+    assert!(
+        (lt_progress - expected_lt).abs() < 0.001,
+        "LaserArtillery phải xây nhanh gấp 2x (got {}, expected {})",
+        lt_progress,
+        expected_lt
+    );
+    assert!(
+        !engine.projectiles.is_empty(),
+        "TurretTower sau khi nâng tầm bắn +40% (350px) phải bắn được địch ở khoảng cách 320px"
     );
 }
 
 #[test]
 fn test_extended_magic_and_monster_effects() {
     use crate::resources::SpecializationPath;
-    // Test Magic extended techs
+    // Test Magic extended techs: mage_arcane_barrier dùng chung cho VoidWarlock, ForbiddenWarlock & Sage + thăng cấp Hiền Giả
     let mut m_engine = GameEngine::new_headless();
     m_engine.units.clear();
     m_engine.buildings.clear();
+    m_engine.magic_circles.clear();
+    m_engine.config.specialization.sage_evolve_chance = 1.0;
+
     unlock_all_19_techs(&mut m_engine.player_tech);
     process_choose_specialization(&mut m_engine.player_tech, SpecializationPath::Magic);
-    m_engine.player_tech.forbidden_vitality = true;
-    m_engine.player_tech.forbidden_quick_chant = true;
+    m_engine.player_tech.forbidden_awakening = true;
+    m_engine.player_tech.mage_arcane_barrier = true;
     m_engine.player_tech.swordmaster_enlightenment = true;
     m_engine.player_tech.swordmaster_immortal_body = true;
 
+    // 1. Class Pháp Sư (VoidWarlock, ForbiddenWarlock, Sage) cùng hưởng nâng cấp giáp ảo 120
+    let mut vw = m_engine
+        .config
+        .create_unit(1, Team::Player, UnitType::VoidWarlock, 250.0, 300.0);
+    crate::simulation::apply_tech_bonuses_to_unit(&mut vw, &m_engine.player_tech);
+    assert_eq!(vw.max_shield, 120.0);
+    assert_eq!(vw.shield, 120.0);
+
     let mut fw = m_engine
         .config
-        .create_unit(1, Team::Player, UnitType::ForbiddenWarlock, 300.0, 300.0);
-    let base_fw_hp = fw.max_hp;
+        .create_unit(2, Team::Player, UnitType::ForbiddenWarlock, 300.0, 300.0);
     crate::simulation::apply_tech_bonuses_to_unit(&mut fw, &m_engine.player_tech);
-    assert!((fw.max_hp - base_fw_hp * 1.45).abs() < 0.1);
+    assert_eq!(fw.max_shield, 120.0);
+    fw.shield = 0.0;
+    fw.shield_timer = 4.95;
     fw.current_cooldown = 0.0;
     fw.order = UnitOrder::AttackTarget {
-        target_id: 2,
+        target_id: 3,
         is_building: false,
     };
+
     let enemy = m_engine
         .config
-        .create_unit(2, Team::Enemy, UnitType::Rifleman, 360.0, 300.0);
+        .create_unit(3, Team::Enemy, UnitType::Rifleman, 360.0, 300.0);
     m_engine.units.push(fw);
     m_engine.units.push(enemy);
-    update_units(&mut m_engine, 0.05);
+    update_units(&mut m_engine, 0.1);
+    assert_eq!(
+        m_engine.units[0].shield, 120.0,
+        "Linh Giáp Pháp Sư phải hồi phục giáp ảo 120 cho Cấm Chú Pháp Sư"
+    );
     assert!(
-        m_engine.units[0].cast_timer > 0.0 && m_engine.units[0].cast_timer <= 1.11,
-        "Cấm chú niệm phép phải giảm 45% thời gian (<= 1.1s), got {}",
-        m_engine.units[0].cast_timer
+        (m_engine.units[0].cast_timer - 2.0).abs() < 0.05,
+        "Không còn Tức Niệm Chân Ngôn, Cấm Chú Pháp Sư niệm đủ 2.0s"
+    );
+
+    // 2. Cấm Chú Pháp Sư dùng Cấm Chú phá hủy công trình -> thăng cấp thành Hiền Giả (Sage)
+    let mut weak_building = m_engine.config.create_building(
+        10,
+        Team::Enemy,
+        BuildingType::SupplyDepot,
+        420.0,
+        300.0,
+        true,
+    );
+    weak_building.hp = 1.0;
+    m_engine.buildings.push(weak_building);
+    apply_instant_aoe_damage(
+        &mut m_engine,
+        Team::Player,
+        420.0,
+        300.0,
+        125.0,
+        0.0,
+        0.50,
+        DamageType::Arcane,
+        Some(2),
+    );
+    let sage = m_engine
+        .units
+        .iter()
+        .find(|u| u.id == 2)
+        .expect("Cấm Chú Pháp Sư vẫn tồn tại");
+    assert_eq!(
+        sage.unit_type,
+        UnitType::Sage,
+        "Dùng Cấm Chú phá hủy công trình phải thăng cấp thành Hiền Giả"
+    );
+    assert_eq!(
+        sage.max_shield, 120.0,
+        "Hiền Giả dùng chung nâng cấp giáp ảo của class Pháp Sư"
+    );
+
+    // 3. Hiền Giả dùng Cấm Chú TỨC THÌ không cần niệm phép (cast_timer == 0.0)
+    m_engine.magic_circles.clear();
+    let mut boss = m_engine
+        .config
+        .create_unit(4, Team::Enemy, UnitType::BehemothTitan, 460.0, 300.0);
+    boss.max_hp = 1000.0;
+    boss.hp = 1000.0;
+    boss.resistances = Resistances::default();
+    m_engine.units.push(boss);
+
+    let sage_mut = m_engine.units.iter_mut().find(|u| u.id == 2).unwrap();
+    sage_mut.current_cooldown = 0.0;
+    sage_mut.order = UnitOrder::AttackTarget {
+        target_id: 4,
+        is_building: false,
+    };
+    update_units(&mut m_engine, 0.05);
+
+    let sage_after = m_engine.units.iter().find(|u| u.id == 2).unwrap();
+    assert_eq!(
+        sage_after.cast_timer, 0.0,
+        "Hiền Giả thi triển Cấm Chú tức thì không cần niệm phép"
+    );
+    assert!(
+        m_engine.magic_circles.iter().any(|c| c.is_forbidden),
+        "Hiền Giả phải tạo ngay vòng ma thuật Cấm Chú sau 1 tick"
+    );
+    let boss_after = m_engine.units.iter().find(|u| u.id == 4).unwrap();
+    assert!(
+        boss_after.hp <= 500.01,
+        "Cấm Chú tức thì của Hiền Giả phải nổ 50% MaxHP ngay lập tức (hp={})",
+        boss_after.hp
     );
 
     // Test Monster extended techs
