@@ -36,3 +36,6 @@ Thumbs.db
 
 # AI Studio
 .aistudio/
+
+# Cloudflare Wrangler
+.wrangler/
