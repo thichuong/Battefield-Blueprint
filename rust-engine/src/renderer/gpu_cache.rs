@@ -53,14 +53,24 @@ pub struct GpuCacheManager {
     pub bullet_canvas: HtmlCanvasElement,
     pub rocket_canvas: HtmlCanvasElement,
     pub flying_sword_canvas: HtmlCanvasElement,
+    pub flying_sword_tier_canvases: [HtmlCanvasElement; 4],
+    pub thruster_flame_canvas: HtmlCanvasElement,
 
-    // 5. Buildings Atlas: [BuildingType 0..6][ColorVariant 0..9]
-    // Mỗi building sprite có kích thước (w + 20, h + 30) để chứa cả bracket + text nhãn đã bake
+    // 5. Buildings Atlas: [BuildingType 0..8][ColorVariant 0..9]
+    // Mỗi building sprite có kích thước (w + 20, h + 20) đối xứng để lật hướng không lệch tâm
     pub building_sprites: Vec<Vec<HtmlCanvasElement>>,
+    // Nhãn tên công trình tách biệt: [BuildingType 0..8][ColorVariant 0..9] (không bao giờ bị lật ngược chữ)
+    pub building_label_sprites: Vec<Vec<HtmlCanvasElement>>,
 
-    // 6. Units Sprite Atlas: [UnitType 0..10][ColorVariant 0..9][Facing: 0=Left, 1=Right][AnimFrame 0..13]
+    // 5.5. Dynamic Sub-Sprites cho Công Trình [ColorVariant 0..9]
+    pub radar_dish_sprites: Vec<HtmlCanvasElement>,
+    pub reactor_rotor_sprites: Vec<HtmlCanvasElement>,
+    pub converter_crystal_sprites: Vec<HtmlCanvasElement>,
+    pub turret_gun_sprites: Vec<HtmlCanvasElement>,
+
+    // 6. Units Sprite Atlas: [UnitType 0..17][ColorVariant 0..9][Facing: 0=Left, 1=Right][AnimFrame 0..13]
     // Frame 0: Idle | Frames 1..=8: Walk Cycle | Frames 9..=12: Attack Cycle
-    // Kích thước chuẩn cho unit sprite: 64x64 (BehemothTitan 96x96)
+    // Kích thước chuẩn: 64x64 (Cơ bản), 80x80 (Extended Humanoid), 104x104 (Titans & BroodQueen)
     pub unit_sprites: Vec<Vec<Vec<Vec<HtmlCanvasElement>>>>,
 
     // 7. Fog of War Texture Canvas (120x120, được update động chỉ khi fog_dirty)
@@ -263,47 +273,74 @@ impl GpuCacheManager {
         rk_ctx.close_path();
         rk_ctx.fill();
 
-        // Flying Sword (36x16, origin at 18, 8)
-        let (flying_sword_canvas, fs_ctx) = create_offscreen_canvas(36, 16)?;
-        fs_ctx.set_stroke_style_str("rgba(56, 189, 248, 0.35)");
-        fs_ctx.set_line_width(3.2);
-        fs_ctx.begin_path();
-        fs_ctx.move_to(6.0, 8.0);
-        fs_ctx.line_to(18.0, 8.0);
-        fs_ctx.stroke();
+        // Flying Swords (4 cảnh giới Kiếm Tiên: Base, Nguyên Anh, Hóa Thần, Độ Kiếp)
+        let bake_flying_sword = |blade_col: &str, glow_col: &str, thick: f64| -> Option<HtmlCanvasElement> {
+            let (c, fs_ctx) = create_offscreen_canvas(36, 16)?;
+            fs_ctx.set_stroke_style_str(glow_col);
+            fs_ctx.set_line_width(3.4 + thick * 0.4);
+            fs_ctx.begin_path();
+            fs_ctx.move_to(5.0, 8.0);
+            fs_ctx.line_to(18.0, 8.0);
+            fs_ctx.stroke();
 
-        fs_ctx.set_fill_style_str("#facc15");
-        fs_ctx.begin_path();
-        let _ = fs_ctx.arc(11.5, 8.0, 1.2, 0.0, std::f64::consts::PI * 2.0);
-        fs_ctx.fill();
+            fs_ctx.set_fill_style_str("#facc15");
+            fs_ctx.begin_path();
+            let _ = fs_ctx.arc(11.0, 8.0, 1.3, 0.0, std::f64::consts::TAU);
+            fs_ctx.fill();
 
-        fs_ctx.set_stroke_style_str("#64748b");
-        fs_ctx.set_line_width(1.8);
-        fs_ctx.begin_path();
-        fs_ctx.move_to(11.5, 8.0);
-        fs_ctx.line_to(14.0, 8.0);
-        fs_ctx.stroke();
+            fs_ctx.set_stroke_style_str("#64748b");
+            fs_ctx.set_line_width(1.8);
+            fs_ctx.begin_path();
+            fs_ctx.move_to(11.0, 8.0);
+            fs_ctx.line_to(14.0, 8.0);
+            fs_ctx.stroke();
 
-        fs_ctx.set_stroke_style_str("#facc15");
-        fs_ctx.set_line_width(1.8);
-        fs_ctx.begin_path();
-        fs_ctx.move_to(14.0, 4.8);
-        fs_ctx.line_to(14.0, 11.2);
-        fs_ctx.stroke();
+            fs_ctx.set_stroke_style_str("#facc15");
+            fs_ctx.set_line_width(1.9);
+            fs_ctx.begin_path();
+            fs_ctx.move_to(14.0, 4.5);
+            fs_ctx.line_to(14.0, 11.5);
+            fs_ctx.stroke();
 
-        fs_ctx.set_stroke_style_str("#38bdf8");
-        fs_ctx.set_line_width(2.2);
-        fs_ctx.begin_path();
-        fs_ctx.move_to(14.0, 8.0);
-        fs_ctx.line_to(25.5, 8.0);
-        fs_ctx.stroke();
+            fs_ctx.set_stroke_style_str(blade_col);
+            fs_ctx.set_line_width(2.2 + thick * 0.35);
+            fs_ctx.begin_path();
+            fs_ctx.move_to(14.0, 8.0);
+            fs_ctx.line_to(27.0, 8.0);
+            fs_ctx.stroke();
 
-        fs_ctx.set_stroke_style_str("#ffffff");
-        fs_ctx.set_line_width(1.0);
-        fs_ctx.begin_path();
-        fs_ctx.move_to(14.5, 8.0);
-        fs_ctx.line_to(25.5, 8.0);
-        fs_ctx.stroke();
+            fs_ctx.set_stroke_style_str("#ffffff");
+            fs_ctx.set_line_width(1.0);
+            fs_ctx.begin_path();
+            fs_ctx.move_to(14.5, 8.0);
+            fs_ctx.line_to(27.0, 8.0);
+            fs_ctx.stroke();
+            Some(c)
+        };
+        let flying_sword_tier_canvases = [
+            bake_flying_sword("#38bdf8", "rgba(56, 189, 248, 0.35)", 0.0)?,
+            bake_flying_sword("#22d3ee", "rgba(34, 211, 238, 0.45)", 0.5)?,
+            bake_flying_sword("#facc15", "rgba(250, 204, 21, 0.50)", 1.0)?,
+            bake_flying_sword("#e879f9", "rgba(232, 121, 249, 0.55)", 1.5)?,
+        ];
+        let flying_sword_canvas = bake_flying_sword("#38bdf8", "rgba(56, 189, 248, 0.35)", 0.0)?;
+
+        // Thruster Flame (32x16, mũi hướng +X ở x=28, đuôi ở x=4)
+        let (thruster_flame_canvas, tf_ctx) = create_offscreen_canvas(32, 16)?;
+        tf_ctx.set_fill_style_str("rgba(56, 189, 248, 0.65)");
+        tf_ctx.begin_path();
+        tf_ctx.move_to(28.0, 4.0);
+        tf_ctx.line_to(4.0, 8.0);
+        tf_ctx.line_to(28.0, 12.0);
+        tf_ctx.close_path();
+        tf_ctx.fill();
+        tf_ctx.set_fill_style_str("#ffffff");
+        tf_ctx.begin_path();
+        tf_ctx.move_to(28.0, 6.0);
+        tf_ctx.line_to(13.0, 8.0);
+        tf_ctx.line_to(28.0, 10.0);
+        tf_ctx.close_path();
+        tf_ctx.fill();
 
         // --- 5. Bake Particle Sprites (16x16) ---
         let bake_particle = |color: &str| -> Option<HtmlCanvasElement> {
@@ -349,16 +386,20 @@ impl GpuCacheManager {
         ];
 
         let mut building_sprites = Vec::with_capacity(all_buildings.len());
+        let mut building_label_sprites = Vec::with_capacity(all_buildings.len());
         for &bt in &all_buildings {
             let (w, h) = config.get_building_dimensions(bt);
             let cw = (w + 20.0).ceil() as u32;
-            let ch = (h + 30.0).ceil() as u32;
+            let ch = (h + 20.0).ceil() as u32;
 
             let mut variants = Vec::with_capacity(NUM_COLOR_VARIANTS);
+            let mut label_variants = Vec::with_capacity(NUM_COLOR_VARIANTS);
+            let title = config.get_building_short_name(bt);
+
             for &(stroke_col, fill_col) in &color_palette {
                 let (c, ctx) = create_offscreen_canvas(cw, ch)?;
                 let ox = 10.0;
-                let oy = 5.0;
+                let oy = 10.0;
 
                 // Nền nhà
                 ctx.set_fill_style_str(fill_col);
@@ -376,7 +417,7 @@ impl GpuCacheManager {
                     &ctx, ox, oy, w as f64, h as f64, stroke_col,
                 );
 
-                // Đồ họa lõi
+                // Đồ họa lõi (chỉ phần thân tĩnh đối xứng, chữ & bộ phận động tách riêng)
                 crate::renderer::buildings::draw_building_graphic(
                     &ctx,
                     bt,
@@ -387,17 +428,59 @@ impl GpuCacheManager {
                     stroke_col,
                 );
                 ctx.set_shadow_blur(0.0);
-
-                // Tên công trình nhãn đã bake
-                ctx.set_font("bold 10px monospace");
-                ctx.set_text_align("center");
-                ctx.set_fill_style_str(stroke_col);
-                let title = config.get_building_short_name(bt);
-                let _ = ctx.fill_text(title, ox + (w * 0.5) as f64, oy + (h as f64) + 13.0);
-
                 variants.push(c);
+
+                // Nhãn tên công trình tách biệt (96x16) để không bị lật ngược khi công trình quay trái
+                let (lc, lctx) = create_offscreen_canvas(96, 16)?;
+                lctx.set_font("bold 10px monospace");
+                lctx.set_text_align("center");
+                lctx.set_fill_style_str(stroke_col);
+                let _ = lctx.fill_text(title, 48.0, 12.0);
+                label_variants.push(lc);
             }
             building_sprites.push(variants);
+            building_label_sprites.push(label_variants);
+        }
+
+        // --- 6.5. Bake Building Dynamic Sub-Sprites ---
+        let mut radar_dish_sprites = Vec::with_capacity(NUM_COLOR_VARIANTS);
+        let mut reactor_rotor_sprites = Vec::with_capacity(NUM_COLOR_VARIANTS);
+        let mut converter_crystal_sprites = Vec::with_capacity(NUM_COLOR_VARIANTS);
+        let mut turret_gun_sprites = Vec::with_capacity(NUM_COLOR_VARIANTS);
+
+        let (cc_w, cc_h) = config.get_building_dimensions(BuildingType::CommandCenter);
+        let cc_radar_r = (cc_w.min(cc_h) as f64 * 0.36 * 0.46).max(9.0);
+        let (pr_w, pr_h) = config.get_building_dimensions(BuildingType::PowerReactor);
+        let pr_rotor_r = (pr_w.min(pr_h) as f64 * 0.36 * 0.72).max(11.0);
+        let (ec_w, ec_h) = config.get_building_dimensions(BuildingType::EnergyConverter);
+        let ec_crystal_r = (ec_w.min(ec_h) as f64 * 0.38 * 0.62).max(10.0);
+        let (tt_w, tt_h) = config.get_building_dimensions(BuildingType::TurretTower);
+        let tt_turret_r = (tt_w.min(tt_h) as f64 * 0.36).max(12.0);
+
+        for &(stroke_col, _) in &color_palette {
+            let (rc, rctx) = create_offscreen_canvas(40, 40)?;
+            rctx.set_shadow_color(stroke_col);
+            rctx.set_shadow_blur(4.0);
+            crate::renderer::buildings::draw_radar_dish_graphic(&rctx, 20.0, 20.0, cc_radar_r, stroke_col);
+            radar_dish_sprites.push(rc);
+
+            let (pc, pctx) = create_offscreen_canvas(48, 48)?;
+            pctx.set_shadow_color(stroke_col);
+            pctx.set_shadow_blur(4.0);
+            crate::renderer::buildings::draw_reactor_rotor_graphic(&pctx, 24.0, 24.0, pr_rotor_r, stroke_col);
+            reactor_rotor_sprites.push(pc);
+
+            let (cc_c, cctx) = create_offscreen_canvas(48, 48)?;
+            cctx.set_shadow_color(stroke_col);
+            cctx.set_shadow_blur(4.0);
+            crate::renderer::buildings::draw_converter_crystal_graphic(&cctx, 24.0, 24.0, ec_crystal_r, stroke_col);
+            converter_crystal_sprites.push(cc_c);
+
+            let (tc, tctx) = create_offscreen_canvas(64, 64)?;
+            tctx.set_shadow_color(stroke_col);
+            tctx.set_shadow_blur(4.0);
+            crate::renderer::buildings::draw_turret_gun_graphic(&tctx, 32.0, 32.0, tt_turret_r, stroke_col);
+            turret_gun_sprites.push(tc);
         }
 
         // --- 7. Bake Unit Sprites ---
@@ -425,11 +508,7 @@ impl GpuCacheManager {
         let mut unit_sprites = Vec::with_capacity(all_units.len());
 
         for &ut in &all_units {
-            let sprite_dim: u32 = if matches!(ut, UnitType::BehemothTitan | UnitType::SuperTitan) {
-                96
-            } else {
-                64
-            };
+            let sprite_dim: u32 = crate::renderer::units::unit_sprite_dim(ut) as u32;
             let mut unit_variants = Vec::with_capacity(NUM_COLOR_VARIANTS);
 
             for &(col, _) in &color_palette {
@@ -446,7 +525,12 @@ impl GpuCacheManager {
                         // Bóng đổ tiếp xúc (Contact Shadow) dưới chân lính
                         let shadow_scale = match ut {
                             UnitType::SuperTitan => 1.60,
-                            UnitType::BehemothTitan | UnitType::BroodQueen => 1.35,
+                            UnitType::BehemothTitan | UnitType::BroodQueen => 1.40,
+                            UnitType::ForbiddenWarlock
+                            | UnitType::Sage
+                            | UnitType::SwordmasterNascentSoul
+                            | UnitType::SwordmasterSpiritSevering
+                            | UnitType::SwordmasterTribulation => 1.12,
                             _ => 1.0,
                         };
                         ctx.set_fill_style_str("rgba(2, 6, 23, 0.55)");
@@ -518,7 +602,14 @@ impl GpuCacheManager {
             bullet_canvas,
             rocket_canvas,
             flying_sword_canvas,
+            flying_sword_tier_canvases,
+            thruster_flame_canvas,
             building_sprites,
+            building_label_sprites,
+            radar_dish_sprites,
+            reactor_rotor_sprites,
+            converter_crystal_sprites,
+            turret_gun_sprites,
             unit_sprites,
             fog_canvas,
             fog_ctx,

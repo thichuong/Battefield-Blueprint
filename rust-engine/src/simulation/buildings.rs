@@ -806,6 +806,7 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
             } else if range > 0.0 && base_damage > 0.0 && b.current_cooldown <= 0.0 {
                 // Công trình phòng thủ cố định (CommandCenter, TurretTower)
                 if let Some((ex, ey)) = stationary_target_pos {
+                    b.last_attack_pos = Some((ex, ey));
                     let base_cd = b_cfg.map(|c| c.turret_cooldown).unwrap_or(1.0).max(0.1);
                     let base_dmg_type =
                         b_cfg.map(|c| c.turret_damage_type).unwrap_or(b.damage_type);
@@ -870,6 +871,8 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                         shooter_id: None,
                         is_returning: false,
                     });
+                } else {
+                    b.last_attack_pos = None;
                 }
             }
         }

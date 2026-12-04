@@ -486,14 +486,16 @@ impl WgpuRenderer {
                 let uv = &self.atlas.building_uvs[b_type_idx][color_idx];
 
                 let cx = draw_bx;
-                let cy = draw_by + 10.0;
+                let cy = draw_by;
                 let sw = b.width + 20.0;
-                let sh = b.height + 30.0;
+                let sh = b.height + 20.0;
 
-                let tint = if is_visible {
-                    [1.0, 1.0, 1.0, 1.0]
-                } else {
+                let tint = if !is_visible {
                     [0.55, 0.65, 0.75, 0.6]
+                } else if b.build_progress < 1.0 {
+                    [0.85, 0.95, 1.0, 0.45 + 0.55 * b.build_progress]
+                } else {
+                    [1.0, 1.0, 1.0, 1.0]
                 };
 
                 let (uv_min, uv_max) = if b.speed > 0.0 && !b.facing_right {
@@ -505,12 +507,142 @@ impl WgpuRenderer {
                 self.sprite_batch
                     .push([cx, cy], [sw, sh], uv_min, uv_max, tint, 0.0);
 
-                // Tia laser liên tục cho LaserArtillery
+                // Bộ phận chuyển động thời gian thực của công trình (sau khi xây xong)
+                if is_visible {
+                    if b.build_progress < 1.0 {
+                        // Vạch quét thi công blueprint theo tiến độ xây dựng
+                        let scan_y = draw_by + b.height * 0.5 - b.height * b.build_progress;
+                        let pulse = 0.5 + 0.35 * (engine.game_time * 6.0).sin();
+                        self.sprite_batch.push_line(
+                            [draw_bx - b.width * 0.5, scan_y],
+                            [draw_bx + b.width * 0.5, scan_y],
+                            1.5,
+                            [0.98, 0.75, 0.14, pulse],
+                            white_uv,
+                        );
+                    } else {
+                        match b.building_type {
+                            BuildingType::CommandCenter => {
+                                if color_idx < self.atlas.radar_dish_uvs.len() {
+                                    let r_uv = &self.atlas.radar_dish_uvs[color_idx];
+                                    self.sprite_batch.push(
+                                        [draw_bx, draw_by],
+                                        [40.0, 40.0],
+                                        r_uv.min,
+                                        r_uv.max,
+                                        tint,
+                                        engine.game_time * 1.4,
+                                    );
+                                }
+                            }
+                            BuildingType::PowerReactor => {
+                                if color_idx < self.atlas.reactor_rotor_uvs.len() {
+                                    let p_uv = &self.atlas.reactor_rotor_uvs[color_idx];
+                                    self.sprite_batch.push(
+                                        [draw_bx, draw_by],
+                                        [48.0, 48.0],
+                                        p_uv.min,
+                                        p_uv.max,
+                                        tint,
+                                        engine.game_time * 2.6,
+                                    );
+                                }
+                            }
+                            BuildingType::EnergyConverter => {
+                                if color_idx < self.atlas.converter_crystal_uvs.len() {
+                                    let c_uv = &self.atlas.converter_crystal_uvs[color_idx];
+                                    self.sprite_batch.push(
+                                        [draw_bx, draw_by],
+                                        [48.0, 48.0],
+                                        c_uv.min,
+                                        c_uv.max,
+                                        tint,
+                                        engine.game_time * 1.2,
+                                    );
+                                }
+                            }
+                            BuildingType::TurretTower => {
+                                if color_idx < self.atlas.turret_gun_uvs.len() {
+                                    let t_uv = &self.atlas.turret_gun_uvs[color_idx];
+                                    let aim_angle = if let Some((tx, ty)) = b.last_attack_pos {
+                                        (ty - draw_by).atan2(tx - draw_bx)
+                                    } else {
+                                        (engine.game_time * 0.75).sin() * 0.65
+                                            - std::f32::consts::FRAC_PI_2
+                                    };
+                                    self.sprite_batch.push(
+                                        [draw_bx, draw_by],
+                                        [64.0, 64.0],
+                                        t_uv.min,
+                                        t_uv.max,
+                                        tint,
+                                        aim_angle,
+                                    );
+                                }
+                            }
+                            BuildingType::Warship => {
+                                let flip = if b.facing_right { 1.0 } else { -1.0 };
+                                let flicker = 0.75 + 0.25 * (engine.game_time * 28.0).sin().abs();
+                                let f_uv = &self.atlas.thruster_flame_uv;
+                                let (f_min, f_max) = if b.facing_right {
+                                    (f_uv.min, f_uv.max)
+                                } else {
+                                    ([f_uv.max[0], f_uv.min[1]], [f_uv.min[0], f_uv.max[1]])
+                                };
+                                let flame_w = 22.0 + 10.0 * flicker;
+                                let tail_x = draw_bx - b.width * 0.43 * flip - flame_w * 0.38 * flip;
+                                for side in [-1.0_f32, 1.0_f32] {
+                                    let ny = draw_by + side * b.height * 0.14;
+                                    self.sprite_batch.push(
+                                        [tail_x, ny],
+                                        [flame_w, 12.0],
+                                        f_min,
+                                        f_max,
+                                        [1.0, 1.0, 1.0, 0.92],
+                                        0.0,
+                                    );
+                                }
+                            }
+                            BuildingType::LaserArtillery => {
+                                let flip = if b.facing_right { 1.0 } else { -1.0 };
+                                let tip_x = draw_bx + b.width * 0.45 * flip;
+                                let pulse = 0.75 + 0.25 * (engine.game_time * 9.0).sin();
+                                let glow_sz = (10.0 + (b.laser_stacks.min(20) as f32) * 0.45) * pulse;
+                                self.sprite_batch.push(
+                                    [tip_x, draw_by],
+                                    [glow_sz, glow_sz],
+                                    self.atlas.particle_uvs[1].min,
+                                    self.atlas.particle_uvs[1].max,
+                                    [0.2, 0.95, 1.0, 0.85],
+                                    0.0,
+                                );
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+
+                // Nhãn tên công trình tách biệt (không bao giờ lật ngược)
+                if b_type_idx < self.atlas.building_label_uvs.len()
+                    && color_idx < self.atlas.building_label_uvs[b_type_idx].len()
+                {
+                    let l_uv = &self.atlas.building_label_uvs[b_type_idx][color_idx];
+                    self.sprite_batch.push(
+                        [draw_bx, draw_by + b.height * 0.5 + 11.0],
+                        [96.0, 16.0],
+                        l_uv.min,
+                        l_uv.max,
+                        tint,
+                        0.0,
+                    );
+                }
+
+                // Tia laser liên tục cho LaserArtillery (khớp chính xác đầu lăng kính)
                 if is_visible && b.building_type == BuildingType::LaserArtillery {
                     if let Some((tx, ty)) = b.last_attack_pos {
                         let flip = if b.facing_right { 1.0 } else { -1.0 };
-                        let gx = draw_bx + 22.0 * flip;
-                        let gy = draw_by - 6.0;
+                        let gx = draw_bx + b.width * 0.45 * flip;
+                        let gy = draw_by;
                         let stacks = (b.laser_stacks as f32).min(25.0);
                         let beam_w = 2.0 + stacks * 0.30;
                         self.sprite_batch.push_line(
@@ -543,49 +675,73 @@ impl WgpuRenderer {
                     );
                 }
 
-                // Thanh máu & Khiên nếu còn thấy
+                // Thanh tiến trình xây dựng hoặc Thanh máu & Khiên
                 if is_visible && b.max_hp > 0.0 {
-                    let hp_pct = (b.hp / b.max_hp).clamp(0.0, 1.0);
                     let bar_w = b.width;
-                    let bar_h = 4.0;
-                    let bar_y = draw_by - b.height * 0.5 - 6.0;
-                    self.sprite_batch.push_rect(
-                        [draw_bx, bar_y],
-                        [bar_w, bar_h],
-                        [0.1, 0.1, 0.1, 0.8],
-                        white_uv,
-                    );
-                    let hp_col = if hp_pct > 0.5 {
-                        [0.1, 0.85, 0.3, 0.9]
-                    } else if hp_pct > 0.25 {
-                        [0.95, 0.8, 0.1, 0.9]
+                    if b.build_progress < 1.0 {
+                        let prog = b.build_progress.clamp(0.0, 1.0);
+                        let bar_h = 5.0;
+                        let bar_y = draw_by - b.height * 0.5 - 7.0;
+                        self.sprite_batch.push_rect(
+                            [draw_bx, bar_y],
+                            [bar_w, bar_h],
+                            [0.15, 0.2, 0.28, 0.9],
+                            white_uv,
+                        );
+                        let prog_col = if b.under_attack_timer > 0.0 {
+                            [0.94, 0.27, 0.27, 0.95]
+                        } else {
+                            [0.98, 0.75, 0.14, 0.95]
+                        };
+                        let cur_w = bar_w * prog;
+                        self.sprite_batch.push_rect(
+                            [draw_bx - (bar_w - cur_w) * 0.5, bar_y],
+                            [cur_w, bar_h],
+                            prog_col,
+                            white_uv,
+                        );
                     } else {
-                        [0.9, 0.2, 0.2, 0.9]
-                    };
-                    let cur_w = bar_w * hp_pct;
-                    self.sprite_batch.push_rect(
-                        [draw_bx - (bar_w - cur_w) * 0.5, bar_y],
-                        [cur_w, bar_h],
-                        hp_col,
-                        white_uv,
-                    );
+                        let hp_pct = (b.hp / b.max_hp).clamp(0.0, 1.0);
+                        let bar_h = 4.0;
+                        let bar_y = draw_by - b.height * 0.5 - 6.0;
+                        self.sprite_batch.push_rect(
+                            [draw_bx, bar_y],
+                            [bar_w, bar_h],
+                            [0.1, 0.1, 0.1, 0.8],
+                            white_uv,
+                        );
+                        let hp_col = if hp_pct > 0.5 {
+                            [0.1, 0.85, 0.3, 0.9]
+                        } else if hp_pct > 0.25 {
+                            [0.95, 0.8, 0.1, 0.9]
+                        } else {
+                            [0.9, 0.2, 0.2, 0.9]
+                        };
+                        let cur_w = bar_w * hp_pct;
+                        self.sprite_batch.push_rect(
+                            [draw_bx - (bar_w - cur_w) * 0.5, bar_y],
+                            [cur_w, bar_h],
+                            hp_col,
+                            white_uv,
+                        );
 
-                    if b.max_shield > 0.0 && b.shield > 0.0 {
-                        let sh_pct = (b.shield / b.max_shield).clamp(0.0, 1.0);
-                        let sh_y = bar_y - 4.0;
-                        self.sprite_batch.push_rect(
-                            [draw_bx, sh_y],
-                            [bar_w, 2.5],
-                            [0.05, 0.2, 0.35, 0.8],
-                            white_uv,
-                        );
-                        let cur_sw = bar_w * sh_pct;
-                        self.sprite_batch.push_rect(
-                            [draw_bx - (bar_w - cur_sw) * 0.5, sh_y],
-                            [cur_sw, 2.5],
-                            [0.0, 0.8, 1.0, 0.9],
-                            white_uv,
-                        );
+                        if b.max_shield > 0.0 && b.shield > 0.0 {
+                            let sh_pct = (b.shield / b.max_shield).clamp(0.0, 1.0);
+                            let sh_y = bar_y - 4.0;
+                            self.sprite_batch.push_rect(
+                                [draw_bx, sh_y],
+                                [bar_w, 2.5],
+                                [0.05, 0.2, 0.35, 0.8],
+                                white_uv,
+                            );
+                            let cur_sw = bar_w * sh_pct;
+                            self.sprite_batch.push_rect(
+                                [draw_bx - (bar_w - cur_sw) * 0.5, sh_y],
+                                [cur_sw, 2.5],
+                                [0.0, 0.8, 1.0, 0.9],
+                                white_uv,
+                            );
+                        }
                     }
                 }
             }
@@ -665,14 +821,7 @@ impl WgpuRenderer {
                 };
 
                 let uv = &self.atlas.unit_uvs[ut_idx][color_idx][frame_idx];
-                let sprite_dim = if matches!(
-                    u.unit_type,
-                    UnitType::BehemothTitan | UnitType::SuperTitan
-                ) {
-                    96.0
-                } else {
-                    64.0
-                };
+                let sprite_dim = crate::renderer::units::unit_sprite_dim(u.unit_type);
 
                 // Xử lý lật mặt trái / phải bằng cách đảo ngược trục UV X
                 let (uv_min, uv_max) = if u.facing_right {
@@ -691,13 +840,13 @@ impl WgpuRenderer {
                     0.0,
                 );
 
-                // 1. TaoistSwordmaster (4 cảnh giới): Phi kiếm bay lượn xung quanh (0..10) + hào quang cảnh giới
+                // 1. TaoistSwordmaster (4 cảnh giới): Phi kiếm theo cảnh giới (0..10) + hào quang tu vi & bát quái Độ Kiếp
                 if let Some(realm) = u.unit_type.swordmaster_realm() {
                     if realm > 0 {
                         let aura_col = match realm {
-                            1 => [0.22, 0.74, 0.97, 0.65],
-                            2 => [0.98, 0.80, 0.08, 0.75],
-                            _ => [0.91, 0.47, 0.98, 0.85],
+                            1 => [0.13, 0.83, 0.93, 0.72],
+                            2 => [0.98, 0.80, 0.08, 0.80],
+                            _ => [0.91, 0.47, 0.98, 0.90],
                         };
                         let r = 12.0 + (realm as f32) * 2.5;
                         self.sprite_batch.push_circle_stroke(
@@ -706,14 +855,34 @@ impl WgpuRenderer {
                             r * 0.5,
                             1.6,
                             aura_col,
-                            16,
+                            18,
                             white_uv,
                         );
+                        if realm >= 3 {
+                            let rot = engine.game_time * 1.6;
+                            let bagua_r = 17.5;
+                            let bagua_col = [0.91, 0.47, 0.98, 0.58];
+                            for i in 0..8 {
+                                let a1 = rot + (i as f32) * std::f32::consts::FRAC_PI_4;
+                                let a2 = rot + ((i + 1) as f32) * std::f32::consts::FRAC_PI_4;
+                                self.sprite_batch.push_line(
+                                    [dx + a1.cos() * bagua_r, dy - 18.0 + a1.sin() * bagua_r],
+                                    [dx + a2.cos() * bagua_r, dy - 18.0 + a2.sin() * bagua_r],
+                                    1.2,
+                                    bagua_col,
+                                    white_uv,
+                                );
+                            }
+                        }
                     }
                     let swords_count = (u.flying_swords as usize).min(10);
                     if swords_count > 0 {
                         let flip = if u.facing_right { 1.0 } else { -1.0 };
-                        let sword_uv = &self.atlas.flying_sword_uv;
+                        let sword_uv = self
+                            .atlas
+                            .flying_sword_tier_uvs
+                            .get(realm.min(3))
+                            .unwrap_or(&self.atlas.flying_sword_uv);
                         let (s_uv_min, s_uv_max) = if u.facing_right {
                             (sword_uv.min, sword_uv.max)
                         } else {
@@ -722,12 +891,18 @@ impl WgpuRenderer {
                                 [sword_uv.min[0], sword_uv.max[1]],
                             )
                         };
+                        let hilt_col = match realm {
+                            0 => [0.22, 0.74, 0.97, 0.9],
+                            1 => [0.13, 0.83, 0.93, 0.95],
+                            2 => [0.98, 0.80, 0.08, 0.95],
+                            _ => [0.91, 0.47, 0.98, 0.95],
+                        };
 
                         for i in 0..swords_count {
                             let arc_offset = ((i as f32) - (swords_count as f32 - 1.0) * 0.5) * 5.2;
                             let bob = (engine.game_time * 3.5 + (i as f32) * 0.8).sin() * 2.5;
-                            let sw_x = dx - (11.0 + (i as f32) * 1.6) * flip;
-                            let sw_y = dy - 16.0 + arc_offset + bob;
+                            let sw_x = dx - (11.5 + (i as f32) * 1.6) * flip;
+                            let sw_y = dy - 17.5 + arc_offset + bob;
                             let sword_rot = if u.facing_right { -0.35 } else { 0.35 };
 
                             self.sprite_batch.push(
@@ -739,41 +914,84 @@ impl WgpuRenderer {
                                 sword_rot,
                             );
 
-                            // Điểm sáng chuôi kiếm xanh ngọc
+                            // Điểm sáng chuôi kiếm theo cảnh giới
                             self.sprite_batch.push(
                                 [sw_x - 6.0 * flip, sw_y],
-                                [4.0, 4.0],
+                                [4.5, 4.5],
                                 self.atlas.particle_uvs[1].min,
                                 self.atlas.particle_uvs[1].max,
-                                [0.2, 0.9, 1.0, 0.9],
+                                hilt_col,
                                 0.0,
                             );
                         }
                     }
                 }
 
-                // 1.5. ForbiddenWarlock đang niệm phép 2s; Sage phát hào quang hiền giả rực sáng
+                // 1.5. Hiệu ứng hào quang đặc thù cho ForbiddenWarlock, Sage, SuperTitan, BroodQueen
                 if u.unit_type == UnitType::ForbiddenWarlock && u.cast_timer > 0.0 {
                     let pulse = 0.7 + 0.3 * (engine.game_time * 10.0).sin();
                     self.sprite_batch.push_circle_stroke(
-                        [dx, dy - 14.0],
-                        18.0,
-                        18.0,
-                        2.0,
-                        [0.95, 0.3, 0.6, 0.9 * pulse],
-                        20,
+                        [dx, dy - 17.0],
+                        19.0,
+                        19.0,
+                        2.2,
+                        [0.95, 0.25, 0.45, 0.92 * pulse],
+                        22,
+                        white_uv,
+                    );
+                    self.sprite_batch.push_circle_stroke(
+                        [dx, dy - 17.0],
+                        13.5,
+                        13.5,
+                        1.3,
+                        [0.91, 0.47, 0.98, 0.85 * pulse],
+                        16,
                         white_uv,
                     );
                 } else if u.unit_type == UnitType::Sage {
                     let pulse = 0.75 + 0.25 * (engine.game_time * 6.0).sin();
                     self.sprite_batch.push_circle_stroke(
                         [dx, dy + 2.0],
-                        16.0,
-                        8.0,
+                        17.0,
+                        7.5,
                         1.8,
-                        [0.22, 0.85, 1.0, 0.75 * pulse],
-                        18,
+                        [0.22, 0.85, 1.0, 0.78 * pulse],
+                        20,
                         white_uv,
+                    );
+                    self.sprite_batch.push_circle_stroke(
+                        [dx, dy + 2.0],
+                        12.0,
+                        5.2,
+                        1.2,
+                        [0.99, 0.88, 0.28, 0.72 * pulse],
+                        16,
+                        white_uv,
+                    );
+                } else if u.unit_type == UnitType::SuperTitan
+                    && (u.anim_state == UnitAnimState::Moving
+                        || u.anim_state == UnitAnimState::Attacking)
+                {
+                    let pulse = 0.55 + 0.45 * (engine.game_time * 8.0).sin();
+                    self.sprite_batch.push_circle_stroke(
+                        [dx, dy + 3.0],
+                        21.0,
+                        8.5,
+                        2.0,
+                        [0.98, 0.45, 0.09, 0.72 * pulse],
+                        20,
+                        white_uv,
+                    );
+                } else if u.unit_type == UnitType::BroodQueen {
+                    let flip = if u.facing_right { 1.0 } else { -1.0 };
+                    let pulse = 0.65 + 0.35 * (engine.game_time * 5.0).sin();
+                    self.sprite_batch.push(
+                        [dx - 7.0 * flip, dy - 19.0],
+                        [14.0 * pulse, 11.0 * pulse],
+                        self.atlas.particle_uvs[6].min,
+                        self.atlas.particle_uvs[6].max,
+                        [0.75, 0.95, 0.35, 0.35],
+                        0.0,
                     );
                 }
 
@@ -957,26 +1175,38 @@ impl WgpuRenderer {
                             [slash_col[0], slash_col[1], slash_col[2], 0.85 * p],
                             white_uv,
                         );
-                    } else if u.unit_type == UnitType::BehemothTitan {
-                        let ring_r = 18.0 + (1.0 - p) * 26.0;
+                    } else if matches!(u.unit_type, UnitType::BehemothTitan | UnitType::SuperTitan) {
+                        let is_super = u.unit_type == UnitType::SuperTitan;
+                        let ring_r = (if is_super { 24.0 } else { 18.0 }) + (1.0 - p) * (if is_super { 36.0 } else { 26.0 });
                         self.sprite_batch.push_circle_stroke(
                             [dx, dy + 2.0],
                             ring_r,
                             ring_r * 0.5,
-                            2.2,
-                            [0.98, 0.58, 0.15, 0.85 * p],
-                            20,
+                            if is_super { 2.8 } else { 2.2 },
+                            if is_super {
+                                [0.98, 0.35, 0.12, 0.90 * p]
+                            } else {
+                                [0.98, 0.58, 0.15, 0.85 * p]
+                            },
+                            22,
                             white_uv,
                         );
                     }
                 }
 
-                // Thanh máu và khiên trên đầu lính
+                // Thanh máu và khiên trên đầu lính (căn chỉnh chính xác theo chiều cao từng loại lính)
                 if u.max_hp > 0.0 {
                     let hp_pct = (u.hp / u.max_hp).clamp(0.0, 1.0);
-                    let bar_w = 20.0;
+                    let bar_w = if matches!(
+                        u.unit_type,
+                        UnitType::BehemothTitan | UnitType::SuperTitan | UnitType::BroodQueen
+                    ) {
+                        28.0
+                    } else {
+                        20.0
+                    };
                     let bar_h = 2.5;
-                    let bar_y = dy - sprite_dim * 0.5 - 4.0;
+                    let bar_y = dy - crate::renderer::units::unit_hp_bar_offset(u.unit_type);
                     self.sprite_batch.push_rect(
                         [dx, bar_y],
                         [bar_w, bar_h],
@@ -1256,16 +1486,27 @@ impl WgpuRenderer {
             if b_type_idx < self.atlas.building_uvs.len() {
                 let uv = &self.atlas.building_uvs[b_type_idx][0];
                 let sw = gw + 20.0;
-                let sh = gh + 30.0;
+                let sh = gh + 20.0;
                 // Bóng mờ blueprint của chính công trình
                 self.sprite_batch.push(
-                    [wx, wy + 10.0],
+                    [wx, wy],
                     [sw, sh],
                     uv.min,
                     uv.max,
                     sprite_tint,
                     0.0,
                 );
+                if b_type_idx < self.atlas.building_label_uvs.len() {
+                    let l_uv = &self.atlas.building_label_uvs[b_type_idx][0];
+                    self.sprite_batch.push(
+                        [wx, wy + gh * 0.5 + 11.0],
+                        [96.0, 16.0],
+                        l_uv.min,
+                        l_uv.max,
+                        sprite_tint,
+                        0.0,
+                    );
+                }
             }
 
             // Khung giới hạn đặt móng

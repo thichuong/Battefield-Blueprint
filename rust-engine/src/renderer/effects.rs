@@ -400,7 +400,7 @@ pub fn render_build_ghost(engine: &GameEngine, b_type: BuildingType) {
         ctx.stroke();
     }
 
-    // Vẽ hình 2D tĩnh bóng mờ
+    // Vẽ hình 2D tĩnh bóng mờ + bộ phận trung tâm
     draw_building_graphic(
         ctx,
         b_type,
@@ -410,6 +410,25 @@ pub fn render_build_ghost(engine: &GameEngine, b_type: BuildingType) {
         h as f64,
         stroke_color,
     );
+    match b_type {
+        BuildingType::CommandCenter => {
+            let r = ((w.min(h) as f64) * 0.36 * 0.46).max(9.0);
+            crate::renderer::buildings::draw_radar_dish_graphic(ctx, wx as f64, wy as f64, r, stroke_color);
+        }
+        BuildingType::PowerReactor => {
+            let r = ((w.min(h) as f64) * 0.36 * 0.72).max(11.0);
+            crate::renderer::buildings::draw_reactor_rotor_graphic(ctx, wx as f64, wy as f64, r, stroke_color);
+        }
+        BuildingType::EnergyConverter => {
+            let r = ((w.min(h) as f64) * 0.38 * 0.62).max(10.0);
+            crate::renderer::buildings::draw_converter_crystal_graphic(ctx, wx as f64, wy as f64, r, stroke_color);
+        }
+        BuildingType::TurretTower => {
+            let r = ((w.min(h) as f64) * 0.36).max(12.0);
+            crate::renderer::buildings::draw_turret_gun_graphic(ctx, wx as f64, wy as f64, r, stroke_color);
+        }
+        _ => {}
+    }
 
     // Tên công trình bên dưới ghost (căn giữa chuẩn xác)
     ctx.set_font("bold 10px monospace");

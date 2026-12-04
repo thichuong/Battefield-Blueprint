@@ -31,9 +31,16 @@ pub struct TextureAtlas {
     pub bullet_uv: UvRect,
     pub rocket_uv: UvRect,
     pub flying_sword_uv: UvRect,
+    pub flying_sword_tier_uvs: Vec<UvRect>,
+    pub thruster_flame_uv: UvRect,
     pub particle_uvs: [UvRect; 9],
     pub building_uvs: Vec<Vec<UvRect>>,
-    pub unit_uvs: Vec<Vec<Vec<UvRect>>>, // [unit_type 0..10][color 0..9][frame 0..13]
+    pub building_label_uvs: Vec<Vec<UvRect>>,
+    pub radar_dish_uvs: Vec<UvRect>,
+    pub reactor_rotor_uvs: Vec<UvRect>,
+    pub converter_crystal_uvs: Vec<UvRect>,
+    pub turret_gun_uvs: Vec<UvRect>,
+    pub unit_uvs: Vec<Vec<Vec<UvRect>>>, // [unit_type 0..17][color 0..9][frame 0..13]
 }
 
 impl TextureAtlas {
@@ -63,7 +70,7 @@ impl TextureAtlas {
         let white_pixel_uv = [2.0 / (ATLAS_WIDTH as f32), 2.0 / (ATLAS_HEIGHT as f32)];
 
         let mut cur_x = 8.0;
-        let mut cur_y = 8.0;
+        let cur_y = 8.0;
         let mut row_h: f64 = 0.0;
 
         // 2. Mỏ khoáng sản (64x64)
@@ -126,6 +133,31 @@ impl TextureAtlas {
         );
         cur_x += 45.0;
 
+        let mut flying_sword_tier_uvs = Vec::with_capacity(4);
+        for sw_canvas in &cache.flying_sword_tier_canvases {
+            let _ = ctx.draw_image_with_html_canvas_element(sw_canvas, cur_x, cur_y);
+            flying_sword_tier_uvs.push(UvRect::new(
+                cur_x as f32,
+                cur_y as f32,
+                36.0,
+                16.0,
+                ATLAS_WIDTH as f32,
+                ATLAS_HEIGHT as f32,
+            ));
+            cur_x += 42.0;
+        }
+
+        let _ = ctx.draw_image_with_html_canvas_element(&cache.thruster_flame_canvas, cur_x, cur_y);
+        let thruster_flame_uv = UvRect::new(
+            cur_x as f32,
+            cur_y as f32,
+            32.0,
+            16.0,
+            ATLAS_WIDTH as f32,
+            ATLAS_HEIGHT as f32,
+        );
+        cur_x += 38.0;
+
         // 5. Hạt hạt nổ (9 loại màu)
         let particle_canvases = [
             &cache.particle_blue,
@@ -162,10 +194,81 @@ impl TextureAtlas {
             cur_x += 20.0;
         }
 
+        struct AtlasPacker<'a> {
+            ctx: &'a CanvasRenderingContext2d,
+            cur_x: f64,
+            cur_y: f64,
+            row_h: f64,
+            aw: f64,
+        }
+
+        impl<'a> AtlasPacker<'a> {
+            fn next_row(&mut self, gap_y: f64) {
+                self.cur_x = 8.0;
+                self.cur_y += self.row_h + gap_y;
+                self.row_h = 0.0;
+            }
+
+            fn pack(&mut self, sprite: &HtmlCanvasElement, pad_y: f64) -> UvRect {
+                let sw = sprite.width() as f64;
+                let sh = sprite.height() as f64;
+                if self.cur_x + sw + 4.0 > self.aw {
+                    self.next_row(pad_y);
+                }
+                let _ = self.ctx.draw_image_with_html_canvas_element(sprite, self.cur_x, self.cur_y);
+                let rect = UvRect::new(
+                    self.cur_x as f32,
+                    self.cur_y as f32,
+                    sw as f32,
+                    sh as f32,
+                    ATLAS_WIDTH as f32,
+                    ATLAS_HEIGHT as f32,
+                );
+                self.cur_x += sw + 4.0;
+                self.row_h = self.row_h.max(sh);
+                rect
+            }
+        }
+
+        let mut packer = AtlasPacker {
+            ctx: &ctx,
+            cur_x: 8.0,
+            cur_y: cur_y + row_h + 8.0,
+            row_h: 0.0,
+            aw,
+        };
+
+        let radar_dish_uvs: Vec<UvRect> = cache
+            .radar_dish_sprites
+            .iter()
+            .map(|s| packer.pack(s, 4.0))
+            .collect();
+        let reactor_rotor_uvs: Vec<UvRect> = cache
+            .reactor_rotor_sprites
+            .iter()
+            .map(|s| packer.pack(s, 4.0))
+            .collect();
+        let converter_crystal_uvs: Vec<UvRect> = cache
+            .converter_crystal_sprites
+            .iter()
+            .map(|s| packer.pack(s, 4.0))
+            .collect();
+        let turret_gun_uvs: Vec<UvRect> = cache
+            .turret_gun_sprites
+            .iter()
+            .map(|s| packer.pack(s, 4.0))
+            .collect();
+
+        // Nhãn công trình (96x16)
+        packer.next_row(6.0);
+        let building_label_uvs: Vec<Vec<UvRect>> = cache
+            .building_label_sprites
+            .iter()
+            .map(|variants| variants.iter().map(|s| packer.pack(s, 4.0)).collect())
+            .collect();
+
         // Xuống hàng tiếp theo cho Công trình
-        cur_x = 8.0;
-        cur_y += row_h + 8.0;
-        row_h = 0.0;
+        packer.next_row(6.0);
 
         // 6. Công trình (8 types x 9 colors)
         let all_buildings = [
@@ -183,38 +286,15 @@ impl TextureAtlas {
         for b_type_idx in 0..cache.building_sprites.len() {
             let mut color_variants = Vec::with_capacity(NUM_COLOR_VARIANTS);
             for c_idx in 0..cache.building_sprites[b_type_idx].len() {
-                let sprite = &cache.building_sprites[b_type_idx][c_idx];
-                let sw = sprite.width() as f64;
-                let sh = sprite.height() as f64;
-
-                if cur_x + sw + 4.0 > aw {
-                    cur_x = 8.0;
-                    cur_y += row_h + 6.0;
-                    row_h = 0.0;
-                }
-
-                let _ = ctx.draw_image_with_html_canvas_element(sprite, cur_x, cur_y);
-                color_variants.push(UvRect::new(
-                    cur_x as f32,
-                    cur_y as f32,
-                    sw as f32,
-                    sh as f32,
-                    ATLAS_WIDTH as f32,
-                    ATLAS_HEIGHT as f32,
-                ));
-
-                cur_x += sw + 4.0;
-                row_h = row_h.max(sh);
+                color_variants.push(packer.pack(&cache.building_sprites[b_type_idx][c_idx], 6.0));
             }
             building_uvs.push(color_variants);
         }
 
         // Xuống hàng tiếp theo cho Quân lính (Units)
-        cur_x = 8.0;
-        cur_y += row_h + 8.0;
-        row_h = 0.0;
+        packer.next_row(8.0);
 
-        // 7. Quân lính (10 unit types x 9 colors x 13 animation frames)
+        // 7. Quân lính (17 unit types x 9 colors x 13 animation frames)
         // Lưu ý: Chỉ cần lưu hướng facing_right = true (facing_idx = 1)
         // Hướng facing_left sẽ được lật UV tự động khi nạp SpriteBatch
         let mut unit_uvs = Vec::with_capacity(cache.unit_sprites.len());
@@ -226,31 +306,15 @@ impl TextureAtlas {
 
                 for f_idx in 0..cache.unit_sprites[u_type_idx][c_idx][facing_idx].len() {
                     let sprite = &cache.unit_sprites[u_type_idx][c_idx][facing_idx][f_idx];
-                    let sw = sprite.width() as f64;
-                    let sh = sprite.height() as f64;
-
-                    if cur_x + sw + 4.0 > aw {
-                        cur_x = 8.0;
-                        cur_y += row_h + 4.0;
-                        row_h = 0.0;
-                    }
-
-                    let _ = ctx.draw_image_with_html_canvas_element(sprite, cur_x, cur_y);
-                    frame_variants.push(UvRect::new(
-                        cur_x as f32,
-                        cur_y as f32,
-                        sw as f32,
-                        sh as f32,
-                        ATLAS_WIDTH as f32,
-                        ATLAS_HEIGHT as f32,
-                    ));
-
-                    cur_x += sw + 4.0;
-                    row_h = row_h.max(sh);
+                    frame_variants.push(packer.pack(sprite, 4.0));
                 }
                 color_variants.push(frame_variants);
             }
             unit_uvs.push(color_variants);
+        }
+
+        if packer.cur_y + packer.row_h > ah {
+            return None;
         }
 
         // 8. Đọc toàn bộ buffer pixel RGBA từ canvas atlas
@@ -314,8 +378,15 @@ impl TextureAtlas {
             bullet_uv,
             rocket_uv,
             flying_sword_uv,
+            flying_sword_tier_uvs,
+            thruster_flame_uv,
             particle_uvs,
             building_uvs,
+            building_label_uvs,
+            radar_dish_uvs,
+            reactor_rotor_uvs,
+            converter_crystal_uvs,
+            turret_gun_uvs,
             unit_uvs,
         })
     }
