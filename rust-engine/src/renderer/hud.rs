@@ -715,7 +715,10 @@ pub fn render_selection_info_panel(
                     cur_dmg, u.laser_stacks, u.attack_range
                 )
             } else if let Some(realm) = u.unit_type.swordmaster_realm() {
+                let realm = realm.min(3);
                 let max_sw = engine.config.specialization.swordmaster_max_swords_per_realm[realm];
+                let hp_regen_pct =
+                    engine.config.specialization.swordmaster_hp_regen_pct_per_realm[realm] * 100.0;
                 let realm_tag = match realm {
                     1 => " [NGUYÊN ANH]",
                     2 => " [HÓA THẦN]",
@@ -723,8 +726,13 @@ pub fn render_selection_info_panel(
                     _ => "",
                 };
                 format!(
-                    "⚔️ ATK: {:.0}{}   🎯 RNG: {:.0}   🗡️ KIẾM: {}/{}",
-                    u.attack_damage, realm_tag, u.attack_range, u.flying_swords, max_sw
+                    "⚔️ ATK: {:.0}{}   🎯 RNG: {:.0}   🗡️ KIẾM: {}/{}   💚 +{:.0}%/s",
+                    u.attack_damage,
+                    realm_tag,
+                    u.attack_range,
+                    u.flying_swords,
+                    max_sw,
+                    hp_regen_pct
                 )
             } else if u.unit_type == UnitType::Sage {
                 format!(

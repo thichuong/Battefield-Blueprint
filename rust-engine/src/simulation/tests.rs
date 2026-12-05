@@ -2105,8 +2105,8 @@ fn test_brood_queen_barracks_train_no_attack_spawns_baneling() {
     ));
 
     assert!(
-        engine.config.specialization.brood_queen_spawn_interval >= 10.0,
-        "Tốc độ sản xuất bọ của BroodQueen phải được giảm (interval >= 10s)"
+        (engine.config.specialization.brood_queen_spawn_interval - 6.0).abs() < 1e-4,
+        "Thời gian đẻ bọ gốc của BroodQueen mặc định là 6.0s"
     );
     engine.player_eco.supply = 1;
     engine.player_eco.max_supply = 2;
@@ -2504,4 +2504,72 @@ fn test_toggle_priority_extended_tech_requires_all_mandatory_base_prioritized() 
             .iter()
             .any(|t| t == "warship_rapid_deploy")
     );
+}
+
+#[test]
+fn test_taoist_swordmaster_hp_regen_scales_with_realm() {
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    engine.projectiles.clear();
+
+    let rates = engine
+        .config
+        .specialization
+        .swordmaster_hp_regen_pct_per_realm;
+    assert!(
+        rates[0] > 0.0 && rates[0] < rates[1] && rates[1] < rates[2] && rates[2] < rates[3],
+        "Tỉ lệ hồi máu của Kiếm Tiên phải tăng dần theo tu vi"
+    );
+
+    let realms = [
+        UnitType::TaoistSwordmaster,
+        UnitType::SwordmasterNascentSoul,
+        UnitType::SwordmasterSpiritSevering,
+        UnitType::SwordmasterTribulation,
+    ];
+    let mut initial_hps = Vec::new();
+    for (idx, &ut) in realms.iter().enumerate() {
+        let mut u = engine.config.create_unit(
+            (idx + 1) as u32,
+            Team::Player,
+            ut,
+            200.0 + (idx as f32) * 120.0,
+            200.0,
+        );
+        u.hp = u.max_hp * 0.25;
+        initial_hps.push(u.hp);
+        engine.units.push(u);
+    }
+
+    update_units(&mut engine, 1.0);
+
+    let mut healed_amounts = Vec::new();
+    for idx in 0..4 {
+        let u = &engine.units[idx];
+        let healed = u.hp - initial_hps[idx];
+        let expected = u.max_hp * rates[idx];
+        assert!(
+            (healed - expected).abs() < 0.05,
+            "Kiếm Tiên tu vi {} phải hồi {:.2} HP/s (thực tế {:.2})",
+            idx,
+            expected,
+            healed
+        );
+        healed_amounts.push(healed);
+    }
+
+    assert!(
+        healed_amounts[0] < healed_amounts[1]
+            && healed_amounts[1] < healed_amounts[2]
+            && healed_amounts[2] < healed_amounts[3],
+        "Tu vi càng cao hồi máu càng nhanh: {:?}",
+        healed_amounts
+    );
+
+    // Đảm bảo hồi máu không vượt quá max_hp
+    update_units(&mut engine, 50.0);
+    for u in &engine.units {
+        assert!((u.hp - u.max_hp).abs() < 1e-4);
+    }
 }

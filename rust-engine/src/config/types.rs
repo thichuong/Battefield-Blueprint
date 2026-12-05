@@ -203,6 +203,10 @@ fn default_swordmaster_sword_return_chance() -> [f32; 4] {
     [0.0, 0.30, 0.40, 0.50]
 }
 
+fn default_swordmaster_hp_regen_pct_per_realm() -> [f32; 4] {
+    [0.03, 0.05, 0.07, 0.10]
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct SpecializationConfig {
     pub warship_spawn_interval: f32,
@@ -220,6 +224,8 @@ pub struct SpecializationConfig {
     pub swordmaster_max_swords_per_realm: [u32; 4],
     #[serde(default = "default_swordmaster_sword_return_chance")]
     pub swordmaster_sword_return_chance: [f32; 4],
+    #[serde(default = "default_swordmaster_hp_regen_pct_per_realm")]
+    pub swordmaster_hp_regen_pct_per_realm: [f32; 4],
     pub super_titan_spawn_chance: f32,
     pub super_titan_max_damage_pct: f32,
     pub super_titan_tremor_interval: f32,
@@ -257,12 +263,13 @@ impl Default for SpecializationConfig {
             swordmaster_regen_per_realm: [1, 2, 3, 4],
             swordmaster_max_swords_per_realm: [7, 8, 9, 10],
             swordmaster_sword_return_chance: default_swordmaster_sword_return_chance(),
+            swordmaster_hp_regen_pct_per_realm: default_swordmaster_hp_regen_pct_per_realm(),
             super_titan_spawn_chance: 0.25,
             super_titan_max_damage_pct: 0.05,
             super_titan_tremor_interval: 0.6,
             super_titan_tremor_radius: 80.0,
             super_titan_tremor_damage: 25.0,
-            brood_queen_spawn_interval: 12.0,
+            brood_queen_spawn_interval: 6.0,
         }
     }
 }

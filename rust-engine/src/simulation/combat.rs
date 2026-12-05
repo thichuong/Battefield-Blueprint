@@ -260,12 +260,13 @@ pub fn handle_magic_kill_triggers(engine: &mut GameEngine, killer_id: u32) {
             u.unit_type = next_swordmaster;
             u.cultivation_realm = next_realm;
             let base_new_hp = cfg_hp.max(u.max_hp);
+            let realm_heal_bonus = 0.05 * (next_realm as f32);
             if has_immortal_body {
                 u.max_hp = base_new_hp * 1.25;
-                u.hp = (u.hp + u.max_hp * 0.45).min(u.max_hp);
+                u.hp = (u.hp + u.max_hp * (0.45 + realm_heal_bonus)).min(u.max_hp);
             } else {
                 u.max_hp = base_new_hp;
-                u.hp = (u.hp + u.max_hp * 0.25).min(u.max_hp);
+                u.hp = (u.hp + u.max_hp * (0.25 + realm_heal_bonus)).min(u.max_hp);
             }
             let boosted_spd = if has_speed_boost {
                 cfg_spd * 1.25

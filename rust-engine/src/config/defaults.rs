@@ -176,7 +176,7 @@ impl Default for GameConfig {
                 name: "CELESTIAL // SWORDMASTER".to_string(),
                 short_name: "SWORD".to_string(),
                 description:
-                    "Ngự phi kiếm chân khí Arcane, tích 1 kiếm/s (tối đa 7), tốc đánh 0.1s."
+                    "Ngự phi kiếm chân khí Arcane, tích 1 kiếm/s (tối đa 7), hồi 3% MaxHP/s, tốc đánh 0.1s."
                         .to_string(),
                 hp: 170.0,
                 speed: 130.0,
@@ -204,7 +204,7 @@ impl Default for GameConfig {
                 name: "NASCENT SOUL // SWORDMASTER".to_string(),
                 short_name: "NASCENT".to_string(),
                 description:
-                    "Kiếm Tiên tu vi Nguyên Anh: hồi 2 kiếm/s (tối đa 8), uy lực phi kiếm mạnh hơn."
+                    "Kiếm Tiên tu vi Nguyên Anh: hồi 2 kiếm/s (tối đa 8), hồi 5% MaxHP/s, uy lực phi kiếm mạnh hơn."
                         .to_string(),
                 hp: 210.0,
                 speed: 135.0,
@@ -232,7 +232,7 @@ impl Default for GameConfig {
                 name: "SPIRIT SEVERING // SWORDMASTER".to_string(),
                 short_name: "SPIRIT".to_string(),
                 description:
-                    "Kiếm Tiên tu vi Hóa Thần: hồi 3 kiếm/s (tối đa 9), kiếm khí vàng xuyên giáp."
+                    "Kiếm Tiên tu vi Hóa Thần: hồi 3 kiếm/s (tối đa 9), hồi 7% MaxHP/s, kiếm khí vàng xuyên giáp."
                         .to_string(),
                 hp: 260.0,
                 speed: 142.0,
@@ -260,7 +260,7 @@ impl Default for GameConfig {
                 name: "TRIBULATION // SWORDMASTER".to_string(),
                 short_name: "TRIB".to_string(),
                 description:
-                    "Kiếm Tiên tu vi Độ Kiếp: hồi 4 kiếm/s (tối đa 10), kiếm trận tối thượng."
+                    "Kiếm Tiên tu vi Độ Kiếp: hồi 4 kiếm/s (tối đa 10), hồi 10% MaxHP/s, kiếm trận tối thượng."
                         .to_string(),
                 hp: 320.0,
                 speed: 150.0,

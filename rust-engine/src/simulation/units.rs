@@ -319,6 +319,7 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
         }
 
         // TaoistSwordmaster (4 cảnh giới tu vi): sạc phi kiếm theo cảnh giới (1/2/3/4 kiếm/s, tối đa 7/8/9/10)
+        // và tự hồi phục HP liên tục (% MaxHP/s tăng dần theo tu vi)
         if let Some(realm) = unit.unit_type.swordmaster_realm() {
             let realm = realm.min(3);
             let max_swords = spec_cfg.swordmaster_max_swords_per_realm[realm];
@@ -330,9 +331,13 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                     unit.flying_swords = (unit.flying_swords + regen_cnt).min(max_swords);
                 }
             }
+            let hp_regen_pct = spec_cfg.swordmaster_hp_regen_pct_per_realm[realm];
+            if hp_regen_pct > 0.0 && unit.hp > 0.0 && unit.hp < unit.max_hp {
+                unit.hp = (unit.hp + unit.max_hp * hp_regen_pct * dt).min(unit.max_hp);
+            }
         }
 
-        // BroodQueen: liên tục đẻ AcidBaneling miễn phí mỗi spawn_interval (mặc định 12s, giới hạn bởi Supply)
+        // BroodQueen: liên tục đẻ AcidBaneling miễn phí mỗi spawn_interval (mặc định 6s, giới hạn bởi Supply)
         if unit.unit_type == UnitType::BroodQueen {
             unit.spawn_timer += dt;
             let mut interval = spec_cfg.brood_queen_spawn_interval.max(1.0);

@@ -107,6 +107,7 @@ export interface SpecializationConfig {
   swordmaster_regen_per_realm: number[];
   swordmaster_max_swords_per_realm: number[];
   swordmaster_sword_return_chance?: number[];
+  swordmaster_hp_regen_pct_per_realm?: number[];
   super_titan_spawn_chance: number;
   super_titan_max_damage_pct: number;
   super_titan_tremor_interval: number;

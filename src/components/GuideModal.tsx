@@ -187,7 +187,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
       category: 'magic',
       categoryName: 'Ma Thuật // Tiên Đạo',
       fallbackName: 'CELESTIAL // SWORDMASTER',
-      fallbackDesc: 'Ngự phi kiếm chân khí Arcane, tích 1 kiếm/s (tối đa 7), tốc đánh 0.1s.',
+      fallbackDesc: 'Ngự phi kiếm chân khí Arcane, tích 1 kiếm/s (tối đa 7), hồi 3% MaxHP/s, tốc đánh 0.1s.',
       hp: 170,
       speed: 130,
       range: 140,
@@ -200,7 +200,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
       time: 15,
       res: { physical: 0.15, energy: 0.35, explosive: 0.15, arcane: 0.45 },
       reqTech: 'Ngự Kiếm Thuật (Celestial Flying Swords)',
-      special: 'Tích trữ tối đa 7 phi kiếm (hồi 1 kiếm/s). Phóng kiếm liên thanh bỏ qua 50% Kháng Vật Lý. Khi giết địch (nếu chọn nhánh Ma Thuật) có tỉ lệ đột phá Nguyên Anh.',
+      special: 'Tích trữ tối đa 7 phi kiếm (hồi 1 kiếm/s), tự hồi 3% MaxHP/s. Phóng kiếm liên thanh bỏ qua 50% Kháng Vật Lý. Khi giết địch (nếu chọn nhánh Ma Thuật) có tỉ lệ đột phá Nguyên Anh.',
     },
     {
       id: 'SwordmasterNascentSoul',
@@ -220,7 +220,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
       time: 18,
       res: { physical: 0.2, energy: 0.4, explosive: 0.2, arcane: 0.5 },
       reqTech: 'Đột phá từ TaoistSwordmaster (Nhánh Ma Thuật)',
-      special: 'Tích tối đa 8 phi kiếm (hồi 2 kiếm/s), tầm bắn 150px, 44 Arcane xuyên giáp. Kiếm khí có 30% tỉ lệ quay trở về để đánh tiếp.',
+      special: 'Tích tối đa 8 phi kiếm (hồi 2 kiếm/s), tự hồi 5% MaxHP/s, tầm bắn 150px, 44 Arcane xuyên giáp. Kiếm khí có 30% tỉ lệ quay trở về để đánh tiếp.',
     },
     {
       id: 'SwordmasterSpiritSevering',
@@ -240,7 +240,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
       time: 22,
       res: { physical: 0.25, energy: 0.45, explosive: 0.25, arcane: 0.55 },
       reqTech: 'Đột phá từ Kiếm Tiên Nguyên Anh',
-      special: 'Tích tối đa 9 phi kiếm (hồi 3 kiếm/s), tầm bắn 160px, 48 Arcane. Kiếm khí có 40% tỉ lệ quay trở về để đánh tiếp.',
+      special: 'Tích tối đa 9 phi kiếm (hồi 3 kiếm/s), tự hồi 7% MaxHP/s, tầm bắn 160px, 48 Arcane. Kiếm khí có 40% tỉ lệ quay trở về để đánh tiếp.',
     },
     {
       id: 'SwordmasterTribulation',
@@ -260,7 +260,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
       time: 26,
       res: { physical: 0.3, energy: 0.5, explosive: 0.3, arcane: 0.65 },
       reqTech: 'Đột phá từ Kiếm Tiên Hóa Thần',
-      special: 'Cảnh giới đỉnh cao: tích tối đa 10 phi kiếm (hồi 4 kiếm/s), tầm 175px, 52 Arcane. Kiếm khí có 50% tỉ lệ quay trở về để đánh tiếp.',
+      special: 'Cảnh giới đỉnh cao: tích tối đa 10 phi kiếm (hồi 4 kiếm/s), tự hồi 10% MaxHP/s, tầm 175px, 52 Arcane. Kiếm khí có 50% tỉ lệ quay trở về để đánh tiếp.',
     },
     {
       id: 'VoidWarlock',
@@ -392,7 +392,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
       speed: 85,
       range: 0,
       dmg: 0,
-      cd: 12.0,
+      cd: 6.0,
       dmgType: 'Explosive',
       aoe: 0,
       minerals: 280,
@@ -400,7 +400,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
       time: 18,
       res: { physical: 0.25, energy: 0.2, explosive: 0.3, arcane: 0.3 },
       reqTech: 'Hướng Chuyên Hóa: Quái Vật (Full 19/19 Tech)',
-      special: 'Không tấn công trực tiếp, định kỳ (12s) đẻ AcidBaneling miễn phí trong giới hạn Supply.',
+      special: 'Không tấn công trực tiếp, định kỳ (6s) đẻ AcidBaneling miễn phí trong giới hạn Supply.',
     },
   ];
 
@@ -790,7 +790,10 @@ export const GuideModal: React.FC<GuideModalProps> = ({
                   const speed = cfg?.speed ?? u.speed;
                   const range = cfg?.attack_range ?? u.range;
                   const dmg = cfg?.attack_damage ?? u.dmg;
-                  const cd = cfg?.attack_cooldown ?? u.cd;
+                  const cd =
+                    u.id === 'BroodQueen'
+                      ? (gameConfig?.specialization?.brood_queen_spawn_interval ?? cfg?.attack_cooldown ?? u.cd)
+                      : (cfg?.attack_cooldown ?? u.cd);
                   const minCost = cfg?.cost_minerals ?? u.minerals;
                   const enCost = cfg?.cost_energy ?? u.energy;
                   const trainTime = cfg?.training_time ?? u.time;
