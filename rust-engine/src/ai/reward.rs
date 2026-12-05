@@ -3,6 +3,7 @@ use crate::components::*;
 use crate::rl::{BotStrategicAction, RlBrain, STATE_DIM};
 use crate::GameEngine;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AiState {
@@ -19,6 +20,10 @@ pub struct AiState {
     pub last_state: Vec<f32>,
     pub cumulative_reward: f32,
     pub training_enabled: bool,
+    #[serde(default)]
+    pub recovering_units: HashMap<u32, f32>,
+    #[serde(default)]
+    pub spawner_last_timer: HashMap<u32, f32>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -441,6 +446,8 @@ impl Default for AiState {
             last_state: vec![0.0; STATE_DIM],
             cumulative_reward: 0.0,
             training_enabled: false,
+            recovering_units: HashMap::new(),
+            spawner_last_timer: HashMap::new(),
         }
     }
 }

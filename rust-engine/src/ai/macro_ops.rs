@@ -806,238 +806,695 @@ pub enum MilitaryCommand {
     AttackSpecific((f32, f32)),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HoldMode {
+    None,
+    BacklineSpawner { holding_for_wave: bool },
+    Recovering,
+}
+
+#[inline]
+fn clamp_to_map(x: f32, y: f32) -> (f32, f32) {
+    (
+        x.clamp(120.0, crate::map::MAP_WIDTH - 120.0),
+        y.clamp(120.0, crate::map::MAP_HEIGHT - 120.0),
+    )
+}
+
+#[inline]
+fn unit_is_swordmaster(ut: UnitType) -> bool {
+    ut.swordmaster_realm().is_some()
+}
+
+/// Kiểm tra xem đội có Chiến hạm sắp hoàn tất chu kỳ đẻ đợt lính hay không.
+pub fn has_imminent_spawner_wave(engine: &GameEngine, team: Team) -> bool {
+    let eco = engine.team_eco(team);
+    if eco.supply >= eco.max_supply {
+        return false;
+    }
+    let tech = engine.team_tech(team);
+    let base_interval = engine
+        .config
+        .get_building(BuildingType::Warship)
+        .map(|c| c.auto_spawn_interval)
+        .filter(|&v| v > 0.0)
+        .unwrap_or(engine.config.specialization.warship_spawn_interval)
+        .max(1.0);
+    let warship_interval = if tech.warship_rapid_deploy {
+        (base_interval * 0.65).max(3.0)
+    } else {
+        base_interval
+    };
+
+    engine.buildings.iter().any(|b| {
+        b.team == team
+            && b.building_type == BuildingType::Warship
+            && b.build_progress >= 1.0
+            && b.hp > 0.0
+            && b.spawn_timer >= warship_interval * 0.75
+    })
+}
+
+/// Cập nhật trạng thái dừng chờ hồi máu, nạp giáp, hồi phi kiếm hoặc đẻ đợt lính mới.
+/// Sử dụng hysteresis qua `ai_state.recovering_units` để tránh giật trạng thái giữa các tick.
+pub fn update_team_recovery_states(
+    engine: &mut GameEngine,
+    team: Team,
+    ai_state: &mut super::reward::AiState,
+    dt: f32,
+) {
+    let factions = engine.team_factions();
+    engine
+        .spatial_grid
+        .ensure_synced(&engine.units, &engine.buildings, &factions);
+
+    ai_state.recovering_units.retain(|&id, _| {
+        engine
+            .get_unit_by_id(id)
+            .is_some_and(|u| u.team == team && u.hp > 0.0)
+            || engine
+                .get_building_by_id(id)
+                .is_some_and(|b| b.team == team && b.hp > 0.0)
+    });
+    ai_state.spawner_last_timer.retain(|&id, _| {
+        engine
+            .get_unit_by_id(id)
+            .is_some_and(|u| u.team == team && u.hp > 0.0)
+            || engine
+                .get_building_by_id(id)
+                .is_some_and(|b| b.team == team && b.hp > 0.0)
+    });
+
+    let tech = engine.team_tech(team).clone();
+    let has_bell = tech.golden_bell_shield;
+    let has_queen_rapid = tech.queen_rapid_spawning;
+    let has_warship_rapid = tech.warship_rapid_deploy;
+
+    let eco = engine.team_eco(team);
+    let supply_available = eco.supply < eco.max_supply;
+
+    let spec_cfg = engine.config.specialization.clone();
+    let queen_interval = if has_queen_rapid {
+        (spec_cfg.brood_queen_spawn_interval.max(1.0) * 0.65).max(1.0)
+    } else {
+        spec_cfg.brood_queen_spawn_interval.max(1.0)
+    };
+    let warship_base_interval = engine
+        .config
+        .get_building(BuildingType::Warship)
+        .map(|c| c.auto_spawn_interval)
+        .filter(|&v| v > 0.0)
+        .unwrap_or(spec_cfg.warship_spawn_interval)
+        .max(1.0);
+    let warship_interval = if has_warship_rapid {
+        (warship_base_interval * 0.65).max(3.0)
+    } else {
+        warship_base_interval
+    };
+
+    let elapsed_step = dt.max(0.0);
+
+    for u in &engine.units {
+        if u.team != team || u.unit_type == UnitType::Engineer || u.hp <= 0.0 {
+            continue;
+        }
+
+        let prev_elapsed = ai_state.recovering_units.get(&u.id).copied();
+        let next_elapsed = prev_elapsed.map(|t| t + elapsed_step).unwrap_or(0.0);
+
+        let should_hold = match u.unit_type {
+            UnitType::BroodQueen => {
+                let prev_timer = ai_state
+                    .spawner_last_timer
+                    .insert(u.id, u.spawn_timer)
+                    .unwrap_or(u.spawn_timer);
+                let spawned_just_now = u.spawn_timer + 0.1 < prev_timer;
+
+                if prev_elapsed.is_some() {
+                    let wait_spawn = supply_available
+                        && !spawned_just_now
+                        && u.spawn_timer >= queen_interval * 0.20;
+                    let wait_heal =
+                        has_bell && u.hp < u.max_hp * 0.95 && next_elapsed < 18.0;
+                    wait_spawn || wait_heal
+                } else {
+                    (supply_available && u.spawn_timer >= queen_interval * 0.40)
+                        || (has_bell && u.hp < u.max_hp * 0.85)
+                }
+            }
+            _ if u.unit_type.swordmaster_realm().is_some() => {
+                let realm = u.unit_type.swordmaster_realm().unwrap_or(0).min(3);
+                let max_swords = spec_cfg.swordmaster_max_swords_per_realm[realm];
+                if prev_elapsed.is_some() {
+                    if u.flying_swords == 0 {
+                        true
+                    } else if next_elapsed >= 25.0 {
+                        false
+                    } else {
+                        u.hp < u.max_hp * 0.98 || u.flying_swords < max_swords
+                    }
+                } else {
+                    u.hp < u.max_hp * 0.65 || u.flying_swords == 0
+                }
+            }
+            _ if u.max_shield > 0.0 => {
+                if prev_elapsed.is_some() {
+                    let shield_ready = u.shield >= u.max_shield * 0.99;
+                    let hp_ready =
+                        !has_bell || u.hp >= u.max_hp * 0.95 || next_elapsed >= 18.0;
+                    !(shield_ready && hp_ready) && next_elapsed < 20.0
+                } else {
+                    let shield_broken = if u.unit_type == UnitType::Vanguard {
+                        let in_melee = matches!(u.order, UnitOrder::AttackTarget { .. });
+                        u.shield <= u.max_shield * 0.15
+                            && (!in_melee || u.hp < u.max_hp * 0.70)
+                    } else {
+                        u.shield <= u.max_shield * 0.25
+                    };
+                    let hp_low = has_bell && u.hp < u.max_hp * 0.55;
+                    shield_broken || hp_low
+                }
+            }
+            _ if has_bell => {
+                let enter_ratio = if u.max_hp > 450.0 { 0.35 } else { 0.55 };
+                if prev_elapsed.is_some() {
+                    u.hp < u.max_hp * 0.95 && next_elapsed < 18.0
+                } else {
+                    u.hp < u.max_hp * enter_ratio
+                }
+            }
+            _ => false,
+        };
+
+        if should_hold {
+            ai_state.recovering_units.insert(u.id, next_elapsed);
+        } else {
+            ai_state.recovering_units.remove(&u.id);
+        }
+    }
+
+    for b in &engine.buildings {
+        if b.team != team || b.speed <= 0.0 || b.build_progress < 1.0 || b.hp <= 0.0 {
+            continue;
+        }
+
+        let prev_elapsed = ai_state.recovering_units.get(&b.id).copied();
+        let next_elapsed = prev_elapsed.map(|t| t + elapsed_step).unwrap_or(0.0);
+
+        let should_hold = match b.building_type {
+            BuildingType::LaserArtillery => {
+                if b.max_shield > 0.0 {
+                    if prev_elapsed.is_some() {
+                        b.shield < b.max_shield * 0.99 && next_elapsed < 10.0
+                    } else {
+                        b.shield <= b.max_shield * 0.25
+                    }
+                } else {
+                    false
+                }
+            }
+            BuildingType::Warship => {
+                let prev_timer = ai_state
+                    .spawner_last_timer
+                    .insert(b.id, b.spawn_timer)
+                    .unwrap_or(b.spawn_timer);
+                let spawned_just_now = b.spawn_timer + 0.1 < prev_timer;
+
+                if prev_elapsed.is_some() {
+                    if !supply_available || spawned_just_now || next_elapsed >= 22.0 {
+                        false
+                    } else {
+                        b.spawn_timer >= 2.0 || b.hp < b.max_hp * 0.50
+                    }
+                } else {
+                    supply_available
+                        && (b.spawn_timer >= warship_interval * 0.45
+                            || b.hp < b.max_hp * 0.50)
+                }
+            }
+            _ => false,
+        };
+
+        if should_hold {
+            ai_state.recovering_units.insert(b.id, next_elapsed);
+        } else {
+            ai_state.recovering_units.remove(&b.id);
+        }
+    }
+}
+
+#[inline]
+fn unit_hold_mode(
+    u: &Unit,
+    ai_state: &super::reward::AiState,
+    is_defend_base: bool,
+) -> HoldMode {
+    if u.unit_type == UnitType::BroodQueen {
+        return HoldMode::BacklineSpawner {
+            holding_for_wave: ai_state.recovering_units.contains_key(&u.id),
+        };
+    }
+    if is_defend_base && !(unit_is_swordmaster(u.unit_type) && u.flying_swords == 0) {
+        return HoldMode::None;
+    }
+    if ai_state.recovering_units.contains_key(&u.id) {
+        HoldMode::Recovering
+    } else {
+        HoldMode::None
+    }
+}
+
+#[inline]
+fn default_team_rally(base_pos: (f32, f32)) -> (f32, f32) {
+    let center = (crate::map::MAP_WIDTH * 0.5, crate::map::MAP_HEIGHT * 0.5);
+    let dx = center.0 - base_pos.0;
+    let dy = center.1 - base_pos.1;
+    let len = (dx * dx + dy * dy).sqrt().max(1.0);
+    clamp_to_map(base_pos.0 + dx / len * 350.0, base_pos.1 + dy / len * 350.0)
+}
+
+#[inline]
+fn compute_safe_hold_pos(
+    base_pos: (f32, f32),
+    ready_center: (f32, f32),
+    is_regroup_or_defend: bool,
+) -> (f32, f32) {
+    let rally = default_team_rally(base_pos);
+    if is_regroup_or_defend {
+        return rally;
+    }
+    let dx = ready_center.0 - base_pos.0;
+    let dy = ready_center.1 - base_pos.1;
+    let dist_from_base = (dx * dx + dy * dy).sqrt();
+    if dist_from_base <= 650.0 {
+        rally
+    } else {
+        let back_x = ready_center.0 - (dx / dist_from_base) * 420.0;
+        let back_y = ready_center.1 - (dy / dist_from_base) * 420.0;
+        clamp_to_map(back_x, back_y)
+    }
+}
+
+/// Giữ các đơn vị đang hồi phục hoặc tạo lính ở vị trí an toàn (lùi về hậu tuyến nếu gần địch, dừng yên nếu đã an toàn).
+pub fn enforce_team_recovery_holds(
+    engine: &mut GameEngine,
+    team: Team,
+    ai_state: &super::reward::AiState,
+    is_defend_base: bool,
+    is_regroup: bool,
+    ready_center_override: Option<(f32, f32)>,
+) {
+    let factions = engine.team_factions();
+    let my_faction = engine.get_faction(team);
+    engine
+        .spatial_grid
+        .ensure_synced(&engine.units, &engine.buildings, &factions);
+
+    let base_pos = engine.base_pos(team);
+    let ready_center = ready_center_override.unwrap_or_else(|| {
+        let mut sum_x = 0.0;
+        let mut sum_y = 0.0;
+        let mut cnt = 0usize;
+        for u in &engine.units {
+            if u.team == team
+                && u.unit_type != UnitType::Engineer
+                && unit_hold_mode(u, ai_state, is_defend_base) == HoldMode::None
+            {
+                sum_x += u.x;
+                sum_y += u.y;
+                cnt += 1;
+            }
+        }
+        if cnt > 0 {
+            (sum_x / cnt as f32, sum_y / cnt as f32)
+        } else {
+            default_team_rally(base_pos)
+        }
+    });
+
+    let safe_hold_pos = compute_safe_hold_pos(base_pos, ready_center, is_defend_base || is_regroup);
+
+    for u in engine.units.iter_mut() {
+        if u.team != team || u.unit_type == UnitType::Engineer {
+            continue;
+        }
+        let mode = unit_hold_mode(u, ai_state, is_defend_base);
+        match mode {
+            HoldMode::None => {}
+            HoldMode::BacklineSpawner { holding_for_wave } => {
+                let near_hostile = engine.spatial_grid.has_hostile_in_radius(
+                    glam::Vec2::new(u.x, u.y),
+                    480.0,
+                    my_faction,
+                );
+                if near_hostile {
+                    u.order = UnitOrder::MoveTo {
+                        x: safe_hold_pos.0,
+                        y: safe_hold_pos.1,
+                    };
+                } else if holding_for_wave {
+                    u.order = UnitOrder::MoveTo { x: u.x, y: u.y };
+                } else {
+                    let dist_sq =
+                        (u.x - safe_hold_pos.0).powi(2) + (u.y - safe_hold_pos.1).powi(2);
+                    if dist_sq > 120.0_f32.powi(2) {
+                        u.order = UnitOrder::MoveTo {
+                            x: safe_hold_pos.0,
+                            y: safe_hold_pos.1,
+                        };
+                    } else {
+                        u.order = UnitOrder::MoveTo { x: u.x, y: u.y };
+                    }
+                }
+            }
+            HoldMode::Recovering => {
+                let near_hostile = engine.spatial_grid.has_hostile_in_radius(
+                    glam::Vec2::new(u.x, u.y),
+                    380.0,
+                    my_faction,
+                );
+                if near_hostile {
+                    u.order = UnitOrder::MoveTo {
+                        x: safe_hold_pos.0,
+                        y: safe_hold_pos.1,
+                    };
+                } else {
+                    u.order = UnitOrder::MoveTo { x: u.x, y: u.y };
+                }
+            }
+        }
+    }
+
+    for b in engine.buildings.iter_mut() {
+        if b.team != team || b.speed <= 0.0 || b.build_progress < 1.0 {
+            continue;
+        }
+        if !is_defend_base && ai_state.recovering_units.contains_key(&b.id) {
+            let near_hostile = engine.spatial_grid.has_hostile_in_radius(
+                glam::Vec2::new(b.x, b.y),
+                420.0,
+                my_faction,
+            );
+            if near_hostile {
+                b.order = UnitOrder::MoveTo {
+                    x: safe_hold_pos.0,
+                    y: safe_hold_pos.1,
+                };
+            } else {
+                b.order = UnitOrder::MoveTo { x: b.x, y: b.y };
+            }
+        }
+    }
+}
+
 pub fn command_team_military(engine: &mut GameEngine, team: Team, cmd: MilitaryCommand) {
+    let ai_state = std::mem::take(engine.team_ai_mut(team));
+    command_team_military_with_state(engine, team, &ai_state, cmd);
+    *engine.team_ai_mut(team) = ai_state;
+}
+
+pub fn command_team_military_with_state(
+    engine: &mut GameEngine,
+    team: Team,
+    ai_state: &super::reward::AiState,
+    cmd: MilitaryCommand,
+) {
     let opp_team = find_primary_hostile_team(engine, team);
+    let is_defend_base = matches!(cmd, MilitaryCommand::DefendBase);
+    let is_regroup = matches!(cmd, MilitaryCommand::Regroup);
 
-    let combat_pairs: Vec<(u32, UnitType)> = engine
-        .units
-        .iter()
-        .filter(|u| u.team == team && u.unit_type != UnitType::Engineer)
-        .map(|u| (u.id, u.unit_type))
-        .collect();
+    let factions = engine.team_factions();
+    engine
+        .spatial_grid
+        .ensure_synced(&engine.units, &engine.buildings, &factions);
 
-    if combat_pairs.is_empty() {
+    let mut ready_pairs: Vec<(u32, UnitType)> = Vec::new();
+    let mut any_combat = false;
+    for u in &engine.units {
+        if u.team != team || u.unit_type == UnitType::Engineer {
+            continue;
+        }
+        any_combat = true;
+        if unit_hold_mode(u, ai_state, is_defend_base) == HoldMode::None {
+            ready_pairs.push((u.id, u.unit_type));
+        }
+    }
+
+    if !any_combat
+        && !engine
+            .buildings
+            .iter()
+            .any(|b| b.team == team && b.speed > 0.0 && b.build_progress >= 1.0)
+    {
         return;
     }
 
     let base_pos = engine.base_pos(team);
     let default_opp_base = engine.base_pos(opp_team);
     let default_opp_worker_pos = (default_opp_base.0 + 50.0, default_opp_base.1 + 50.0);
-
-    let center = (crate::map::MAP_WIDTH * 0.5, crate::map::MAP_HEIGHT * 0.5);
-    let dx = center.0 - base_pos.0;
-    let dy = center.1 - base_pos.1;
-    let len = (dx * dx + dy * dy).sqrt().max(1.0);
-    let default_rally = (base_pos.0 + dx / len * 350.0, base_pos.1 + dy / len * 350.0);
+    let default_rally = default_team_rally(base_pos);
 
     let form = engine.team_formation(team);
 
-    let start_center = {
+    let start_center = if !ready_pairs.is_empty() {
         let mut sum_x = 0.0;
         let mut sum_y = 0.0;
-        for (uid, _) in &combat_pairs {
+        for (uid, _) in &ready_pairs {
             if let Some(u) = engine.get_unit_by_id(*uid) {
                 sum_x += u.x;
                 sum_y += u.y;
             }
         }
         (
-            sum_x / combat_pairs.len() as f32,
-            sum_y / combat_pairs.len() as f32,
+            sum_x / ready_pairs.len() as f32,
+            sum_y / ready_pairs.len() as f32,
         )
+    } else {
+        default_rally
     };
 
-    match cmd {
-        MilitaryCommand::DefendBase => {
-            let nearest_threat = engine
-                .units
-                .iter()
-                .filter(|u| engine.are_hostile(team, u.team))
-                .min_by(|a, b| {
-                    let da = (a.x - base_pos.0).powi(2) + (a.y - base_pos.1).powi(2);
-                    let db = (b.x - base_pos.0).powi(2) + (b.y - base_pos.1).powi(2);
-                    da.partial_cmp(&db).unwrap()
-                })
-                .map(|u| (u.x, u.y))
-                .unwrap_or(base_pos);
+    if !ready_pairs.is_empty() {
+        match cmd {
+            MilitaryCommand::DefendBase => {
+                let nearest_threat = engine
+                    .units
+                    .iter()
+                    .filter(|u| engine.are_hostile(team, u.team))
+                    .min_by(|a, b| {
+                        let da = (a.x - base_pos.0).powi(2) + (a.y - base_pos.1).powi(2);
+                        let db = (b.x - base_pos.0).powi(2) + (b.y - base_pos.1).powi(2);
+                        da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                    .map(|u| (u.x, u.y))
+                    .unwrap_or(base_pos);
 
-            let form_pos = crate::formation::compute_formation_positions(
-                &combat_pairs,
-                start_center,
-                nearest_threat,
-                form,
-            );
+                let form_pos = crate::formation::compute_formation_positions(
+                    &ready_pairs,
+                    start_center,
+                    nearest_threat,
+                    form,
+                );
 
-            for (uid, tx, ty, off_x, off_y) in form_pos {
-                if let Some(u) = engine.get_unit_mut_by_id(uid) {
-                    if let UnitOrder::AttackTarget { .. } = u.order {
-                        continue;
-                    }
-                    u.formation_offset = (off_x, off_y);
-                    u.order = UnitOrder::AttackMove { x: tx, y: ty };
-                }
-            }
-        }
-        MilitaryCommand::HarassWorkers => {
-            let opp_worker_pos = engine
-                .units
-                .iter()
-                .find(|u| engine.are_hostile(team, u.team) && u.unit_type == UnitType::Engineer)
-                .map(|u| (u.x, u.y))
-                .unwrap_or(default_opp_worker_pos);
-
-            let form_pos = crate::formation::compute_formation_positions(
-                &combat_pairs,
-                start_center,
-                opp_worker_pos,
-                form,
-            );
-
-            for (uid, tx, ty, off_x, off_y) in form_pos {
-                if let Some(u) = engine.get_unit_mut_by_id(uid) {
-                    if let UnitOrder::AttackTarget { .. } = u.order {
-                        continue;
-                    }
-                    u.formation_offset = (off_x, off_y);
-                    u.order = UnitOrder::AttackMove { x: tx, y: ty };
-                }
-            }
-        }
-        MilitaryCommand::HarassOrAttack | MilitaryCommand::AllOutAssault => {
-            let target = engine
-                .buildings
-                .iter()
-                .find(|b| {
-                    engine.are_hostile(team, b.team)
-                        && b.building_type == BuildingType::CommandCenter
-                })
-                .map(|b| (b.x, b.y))
-                .unwrap_or(default_opp_base);
-
-            let form_pos = crate::formation::compute_formation_positions(
-                &combat_pairs,
-                start_center,
-                target,
-                form,
-            );
-
-            for (uid, tx, ty, off_x, off_y) in form_pos {
-                if let Some(u) = engine.get_unit_mut_by_id(uid) {
-                    if let UnitOrder::AttackTarget { .. } = u.order {
-                        continue;
-                    }
-                    if let UnitOrder::AttackMove { x, y } = u.order {
-                        let d_sq = (x - target.0).powi(2) + (y - target.1).powi(2);
-                        if d_sq < 90.0_f32.powi(2) {
+                for (uid, tx, ty, off_x, off_y) in form_pos {
+                    if let Some(u) = engine.get_unit_mut_by_id(uid) {
+                        if let UnitOrder::AttackTarget { .. } = u.order {
                             continue;
                         }
+                        u.formation_offset = (off_x, off_y);
+                        u.order = UnitOrder::AttackMove { x: tx, y: ty };
                     }
-
-                    u.formation_offset = (off_x, off_y);
-                    u.order = UnitOrder::AttackMove { x: tx, y: ty };
                 }
             }
-        }
-        MilitaryCommand::SiegePush => {
-            // Nhắm thẳng vào tháp pháo hoặc nhà chính đối phương
-            let target = engine
-                .buildings
-                .iter()
-                .find(|b| {
-                    engine.are_hostile(team, b.team) && b.building_type == BuildingType::TurretTower
-                })
-                .map(|b| (b.x, b.y))
-                .or_else(|| {
-                    engine
-                        .buildings
-                        .iter()
-                        .find(|b| {
-                            engine.are_hostile(team, b.team)
-                                && b.building_type == BuildingType::CommandCenter
-                        })
-                        .map(|b| (b.x, b.y))
-                })
-                .unwrap_or(default_opp_base);
+            MilitaryCommand::HarassWorkers => {
+                let opp_worker_pos = engine
+                    .units
+                    .iter()
+                    .find(|u| engine.are_hostile(team, u.team) && u.unit_type == UnitType::Engineer)
+                    .map(|u| (u.x, u.y))
+                    .unwrap_or(default_opp_worker_pos);
 
-            let form_pos = crate::formation::compute_formation_positions(
-                &combat_pairs,
-                start_center,
-                target,
-                FormationType::Wedge,
-            );
+                let form_pos = crate::formation::compute_formation_positions(
+                    &ready_pairs,
+                    start_center,
+                    opp_worker_pos,
+                    form,
+                );
 
-            for (uid, tx, ty, off_x, off_y) in form_pos {
-                if let Some(u) = engine.get_unit_mut_by_id(uid) {
-                    if let UnitOrder::AttackTarget { .. } = u.order {
-                        continue;
-                    }
-                    u.formation_offset = (off_x, off_y);
-                    u.order = UnitOrder::AttackMove { x: tx, y: ty };
-                }
-            }
-        }
-        MilitaryCommand::SupportAlly(target) | MilitaryCommand::AttackSpecific(target) => {
-            let form_pos = crate::formation::compute_formation_positions(
-                &combat_pairs,
-                start_center,
-                target,
-                form,
-            );
-
-            for (uid, tx, ty, off_x, off_y) in form_pos {
-                if let Some(u) = engine.get_unit_mut_by_id(uid) {
-                    if let UnitOrder::AttackTarget { .. } = u.order {
-                        continue;
-                    }
-                    u.formation_offset = (off_x, off_y);
-                    u.order = UnitOrder::AttackMove { x: tx, y: ty };
-                }
-            }
-        }
-        MilitaryCommand::Regroup => {
-            let form_pos = crate::formation::compute_formation_positions(
-                &combat_pairs,
-                start_center,
-                default_rally,
-                form,
-            );
-
-            for (uid, tx, ty, off_x, off_y) in form_pos {
-                if let Some(u) = engine.get_unit_mut_by_id(uid) {
-                    if let UnitOrder::AttackTarget { .. } = u.order {
-                        continue;
-                    }
-                    if let UnitOrder::MoveTo { x, y } = u.order {
-                        let d_sq = (x - default_rally.0).powi(2) + (y - default_rally.1).powi(2);
-                        if d_sq < 100.0_f32.powi(2) {
+                for (uid, tx, ty, off_x, off_y) in form_pos {
+                    if let Some(u) = engine.get_unit_mut_by_id(uid) {
+                        if let UnitOrder::AttackTarget { .. } = u.order {
                             continue;
                         }
+                        u.formation_offset = (off_x, off_y);
+                        u.order = UnitOrder::AttackMove { x: tx, y: ty };
                     }
+                }
+            }
+            MilitaryCommand::HarassOrAttack | MilitaryCommand::AllOutAssault => {
+                let target = engine
+                    .buildings
+                    .iter()
+                    .find(|b| {
+                        engine.are_hostile(team, b.team)
+                            && b.building_type == BuildingType::CommandCenter
+                    })
+                    .map(|b| (b.x, b.y))
+                    .unwrap_or(default_opp_base);
 
-                    u.formation_offset = (off_x, off_y);
-                    u.order = UnitOrder::MoveTo { x: tx, y: ty };
+                let form_pos = crate::formation::compute_formation_positions(
+                    &ready_pairs,
+                    start_center,
+                    target,
+                    form,
+                );
+
+                for (uid, tx, ty, off_x, off_y) in form_pos {
+                    if let Some(u) = engine.get_unit_mut_by_id(uid) {
+                        if let UnitOrder::AttackTarget { .. } = u.order {
+                            continue;
+                        }
+                        if let UnitOrder::AttackMove { x, y } = u.order {
+                            let d_sq = (x - target.0).powi(2) + (y - target.1).powi(2);
+                            if d_sq < 90.0_f32.powi(2) {
+                                continue;
+                            }
+                        }
+
+                        u.formation_offset = (off_x, off_y);
+                        u.order = UnitOrder::AttackMove { x: tx, y: ty };
+                    }
+                }
+            }
+            MilitaryCommand::SiegePush => {
+                // Nhắm thẳng vào tháp pháo hoặc nhà chính đối phương
+                let target = engine
+                    .buildings
+                    .iter()
+                    .find(|b| {
+                        engine.are_hostile(team, b.team)
+                            && b.building_type == BuildingType::TurretTower
+                    })
+                    .map(|b| (b.x, b.y))
+                    .or_else(|| {
+                        engine
+                            .buildings
+                            .iter()
+                            .find(|b| {
+                                engine.are_hostile(team, b.team)
+                                    && b.building_type == BuildingType::CommandCenter
+                            })
+                            .map(|b| (b.x, b.y))
+                    })
+                    .unwrap_or(default_opp_base);
+
+                let form_pos = crate::formation::compute_formation_positions(
+                    &ready_pairs,
+                    start_center,
+                    target,
+                    FormationType::Wedge,
+                );
+
+                for (uid, tx, ty, off_x, off_y) in form_pos {
+                    if let Some(u) = engine.get_unit_mut_by_id(uid) {
+                        if let UnitOrder::AttackTarget { .. } = u.order {
+                            continue;
+                        }
+                        u.formation_offset = (off_x, off_y);
+                        u.order = UnitOrder::AttackMove { x: tx, y: ty };
+                    }
+                }
+            }
+            MilitaryCommand::SupportAlly(target) | MilitaryCommand::AttackSpecific(target) => {
+                let form_pos = crate::formation::compute_formation_positions(
+                    &ready_pairs,
+                    start_center,
+                    target,
+                    form,
+                );
+
+                for (uid, tx, ty, off_x, off_y) in form_pos {
+                    if let Some(u) = engine.get_unit_mut_by_id(uid) {
+                        if let UnitOrder::AttackTarget { .. } = u.order {
+                            continue;
+                        }
+                        u.formation_offset = (off_x, off_y);
+                        u.order = UnitOrder::AttackMove { x: tx, y: ty };
+                    }
+                }
+            }
+            MilitaryCommand::Regroup => {
+                let form_pos = crate::formation::compute_formation_positions(
+                    &ready_pairs,
+                    start_center,
+                    default_rally,
+                    form,
+                );
+
+                for (uid, tx, ty, off_x, off_y) in form_pos {
+                    if let Some(u) = engine.get_unit_mut_by_id(uid) {
+                        if let UnitOrder::AttackTarget { .. } = u.order {
+                            continue;
+                        }
+                        if let UnitOrder::MoveTo { x, y } = u.order {
+                            let d_sq =
+                                (x - default_rally.0).powi(2) + (y - default_rally.1).powi(2);
+                            if d_sq < 100.0_f32.powi(2) {
+                                continue;
+                            }
+                        }
+
+                        u.formation_offset = (off_x, off_y);
+                        u.order = UnitOrder::MoveTo { x: tx, y: ty };
+                    }
                 }
             }
         }
     }
 
-    // Điều phối các công trình di động của team AI cùng tiến quân hoặc tập hợp
+    // Điều phối các công trình di động của team AI: giữ lại nếu đang chờ hồi giáp / tạo đợt lính
     let movable_target = match cmd {
         MilitaryCommand::DefendBase => base_pos,
         MilitaryCommand::Regroup => default_rally,
         MilitaryCommand::SupportAlly(t) | MilitaryCommand::AttackSpecific(t) => t,
         _ => default_opp_base,
     };
+    let forward_rally = if is_regroup || is_defend_base {
+        default_rally
+    } else {
+        start_center
+    };
+
     for b in engine.buildings.iter_mut() {
-        if b.team == team
-            && b.speed > 0.0
-            && b.build_progress >= 1.0
-            && !matches!(b.order, UnitOrder::AttackTarget { .. })
-        {
-            b.order = UnitOrder::AttackMove {
-                x: movable_target.0,
-                y: movable_target.1,
-            };
+        if b.team == team && b.speed > 0.0 && b.build_progress >= 1.0 {
+            if b.building_type == BuildingType::Warship {
+                b.rally_x = forward_rally.0;
+                b.rally_y = forward_rally.1;
+            }
+            if !is_defend_base && ai_state.recovering_units.contains_key(&b.id) {
+                continue;
+            }
+            if !matches!(b.order, UnitOrder::AttackTarget { .. }) {
+                b.order = if is_regroup {
+                    UnitOrder::MoveTo {
+                        x: movable_target.0,
+                        y: movable_target.1,
+                    }
+                } else {
+                    UnitOrder::AttackMove {
+                        x: movable_target.0,
+                        y: movable_target.1,
+                    }
+                };
+            }
         }
     }
+
+    enforce_team_recovery_holds(
+        engine,
+        team,
+        ai_state,
+        is_defend_base,
+        is_regroup,
+        Some(start_center),
+    );
 }

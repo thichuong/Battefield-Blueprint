@@ -218,3 +218,351 @@ fn test_compute_ai_step_reward_specialization_and_extended_techs() {
         r
     );
 }
+
+#[test]
+fn test_ai_holds_shield_units_until_shield_full() {
+    use crate::components::{BuildingType, UnitOrder, UnitType};
+    let mut engine = GameEngine::new_headless();
+    let team = Team::Enemy;
+    engine.team_tech_mut(team).mage_arcane_barrier = true;
+
+    let vg_id = engine.alloc_id();
+    let mut vg = engine.config.create_unit(vg_id, team, UnitType::Vanguard, 2200.0, 2200.0);
+    vg.shield = 0.0;
+    vg.max_shield = 100.0;
+    engine.units.push(vg);
+
+    let wl_id = engine.alloc_id();
+    let mut wl = engine
+        .config
+        .create_unit(wl_id, team, UnitType::VoidWarlock, 2220.0, 2220.0);
+    wl.max_shield = 120.0;
+    wl.shield = 0.0;
+    engine.units.push(wl);
+
+    let rf_id = engine.alloc_id();
+    let rf = engine
+        .config
+        .create_unit(rf_id, team, UnitType::Rifleman, 2240.0, 2200.0);
+    engine.units.push(rf);
+
+    let la_id = engine.alloc_id();
+    let mut la = engine
+        .config
+        .create_building(la_id, team, BuildingType::LaserArtillery, 2260.0, 2220.0, true);
+    la.max_shield = 300.0;
+    la.shield = 0.0;
+    engine.buildings.push(la);
+
+    let mut ai_state = AiState::default();
+    super::macro_ops::update_team_recovery_states(&mut engine, team, &mut ai_state, 0.5);
+    super::macro_ops::command_team_military_with_state(
+        &mut engine,
+        team,
+        &ai_state,
+        super::macro_ops::MilitaryCommand::AllOutAssault,
+    );
+
+    assert!(ai_state.recovering_units.contains_key(&vg_id));
+    assert!(ai_state.recovering_units.contains_key(&wl_id));
+    assert!(ai_state.recovering_units.contains_key(&la_id));
+
+    assert!(matches!(
+        engine.get_unit_by_id(vg_id).unwrap().order,
+        UnitOrder::MoveTo { .. }
+    ));
+    assert!(matches!(
+        engine.get_unit_by_id(wl_id).unwrap().order,
+        UnitOrder::MoveTo { .. }
+    ));
+    assert!(matches!(
+        engine.get_building_by_id(la_id).unwrap().order,
+        UnitOrder::MoveTo { .. }
+    ));
+    assert!(matches!(
+        engine.get_unit_by_id(rf_id).unwrap().order,
+        UnitOrder::AttackMove { .. }
+    ));
+
+    // Nạp đầy giáp -> phải tiếp tục tiến công
+    engine.get_unit_mut_by_id(vg_id).unwrap().shield = 100.0;
+    engine.get_unit_mut_by_id(wl_id).unwrap().shield = 120.0;
+    engine.get_building_mut_by_id(la_id).unwrap().shield = 300.0;
+
+    super::macro_ops::update_team_recovery_states(&mut engine, team, &mut ai_state, 0.5);
+    super::macro_ops::command_team_military_with_state(
+        &mut engine,
+        team,
+        &ai_state,
+        super::macro_ops::MilitaryCommand::AllOutAssault,
+    );
+
+    assert!(!ai_state.recovering_units.contains_key(&vg_id));
+    assert!(!ai_state.recovering_units.contains_key(&wl_id));
+    assert!(!ai_state.recovering_units.contains_key(&la_id));
+    assert!(matches!(
+        engine.get_unit_by_id(vg_id).unwrap().order,
+        UnitOrder::AttackMove { .. }
+    ));
+    assert!(matches!(
+        engine.get_unit_by_id(wl_id).unwrap().order,
+        UnitOrder::AttackMove { .. }
+    ));
+    assert!(matches!(
+        engine.get_building_by_id(la_id).unwrap().order,
+        UnitOrder::AttackMove { .. }
+    ));
+}
+
+#[test]
+fn test_ai_holds_swordmaster_until_healed_and_swords_full() {
+    use crate::components::{UnitOrder, UnitType};
+    let mut engine = GameEngine::new_headless();
+    let team = Team::Enemy;
+
+    let sm_id = engine.alloc_id();
+    let mut sm = engine.config.create_unit(
+        sm_id,
+        team,
+        UnitType::TaoistSwordmaster,
+        2000.0,
+        2000.0,
+    );
+    sm.hp = sm.max_hp * 0.50;
+    sm.flying_swords = 0;
+    engine.units.push(sm);
+
+    let mut ai_state = AiState::default();
+    super::macro_ops::update_team_recovery_states(&mut engine, team, &mut ai_state, 0.5);
+    super::macro_ops::command_team_military_with_state(
+        &mut engine,
+        team,
+        &ai_state,
+        super::macro_ops::MilitaryCommand::AllOutAssault,
+    );
+    assert!(ai_state.recovering_units.contains_key(&sm_id));
+    assert!(matches!(
+        engine.get_unit_by_id(sm_id).unwrap().order,
+        UnitOrder::MoveTo { .. }
+    ));
+
+    // Đủ kiếm nhưng chưa đầy máu -> vẫn chờ (hysteresis)
+    {
+        let u = engine.get_unit_mut_by_id(sm_id).unwrap();
+        u.flying_swords = 7;
+        u.hp = u.max_hp * 0.80;
+    }
+    super::macro_ops::update_team_recovery_states(&mut engine, team, &mut ai_state, 0.5);
+    assert!(ai_state.recovering_units.contains_key(&sm_id));
+
+    // Hồi đầy máu + đủ kiếm -> tiến công tiếp
+    {
+        let u = engine.get_unit_mut_by_id(sm_id).unwrap();
+        u.hp = u.max_hp;
+    }
+    super::macro_ops::update_team_recovery_states(&mut engine, team, &mut ai_state, 0.5);
+    super::macro_ops::command_team_military_with_state(
+        &mut engine,
+        team,
+        &ai_state,
+        super::macro_ops::MilitaryCommand::AllOutAssault,
+    );
+    assert!(!ai_state.recovering_units.contains_key(&sm_id));
+    assert!(matches!(
+        engine.get_unit_by_id(sm_id).unwrap().order,
+        UnitOrder::AttackMove { .. }
+    ));
+}
+
+#[test]
+fn test_ai_holds_golden_bell_wounded_unit_until_healed() {
+    use crate::components::{UnitOrder, UnitType};
+    let mut engine = GameEngine::new_headless();
+    let team = Team::Enemy;
+    engine.team_tech_mut(team).golden_bell_shield = true;
+
+    let lm_id = engine.alloc_id();
+    let mut lm =
+        engine
+            .config
+            .create_unit(lm_id, team, UnitType::LaserMarksman, 2100.0, 2100.0);
+    lm.hp = lm.max_hp * 0.40;
+    engine.units.push(lm);
+
+    let mut ai_state = AiState::default();
+    super::macro_ops::update_team_recovery_states(&mut engine, team, &mut ai_state, 0.5);
+    super::macro_ops::command_team_military_with_state(
+        &mut engine,
+        team,
+        &ai_state,
+        super::macro_ops::MilitaryCommand::AllOutAssault,
+    );
+    assert!(ai_state.recovering_units.contains_key(&lm_id));
+    assert!(matches!(
+        engine.get_unit_by_id(lm_id).unwrap().order,
+        UnitOrder::MoveTo { .. }
+    ));
+
+    // Hồi tới 75% -> vẫn giữ chờ đầy >= 95%
+    {
+        let u = engine.get_unit_mut_by_id(lm_id).unwrap();
+        u.hp = u.max_hp * 0.75;
+    }
+    super::macro_ops::update_team_recovery_states(&mut engine, team, &mut ai_state, 0.5);
+    assert!(ai_state.recovering_units.contains_key(&lm_id));
+
+    // Hồi đầy >= 95% -> xuất kích tiếp
+    {
+        let u = engine.get_unit_mut_by_id(lm_id).unwrap();
+        u.hp = u.max_hp * 0.96;
+    }
+    super::macro_ops::update_team_recovery_states(&mut engine, team, &mut ai_state, 0.5);
+    super::macro_ops::command_team_military_with_state(
+        &mut engine,
+        team,
+        &ai_state,
+        super::macro_ops::MilitaryCommand::AllOutAssault,
+    );
+    assert!(!ai_state.recovering_units.contains_key(&lm_id));
+    assert!(matches!(
+        engine.get_unit_by_id(lm_id).unwrap().order,
+        UnitOrder::AttackMove { .. }
+    ));
+}
+
+#[test]
+fn test_ai_holds_brood_queen_and_warship_for_spawn_wave() {
+    use crate::components::{BuildingType, UnitOrder, UnitType};
+    let mut engine = GameEngine::new_headless();
+    let team = Team::Enemy;
+    engine.team_eco_mut(team).supply = 10;
+    engine.team_eco_mut(team).max_supply = 50;
+
+    let q_id = engine.alloc_id();
+    let mut q = engine
+        .config
+        .create_unit(q_id, team, UnitType::BroodQueen, 2500.0, 2500.0);
+    q.spawn_timer = 4.0;
+    engine.units.push(q);
+
+    let ws_id = engine.alloc_id();
+    let mut ws = engine
+        .config
+        .create_building(ws_id, team, BuildingType::Warship, 2400.0, 2400.0, true);
+    ws.spawn_timer = 15.0; // >= 45% của 25s -> dừng chờ đẻ xong đợt lính
+    engine.buildings.push(ws);
+
+    let mut ai_state = AiState::default();
+    super::macro_ops::update_team_recovery_states(&mut engine, team, &mut ai_state, 0.5);
+    super::macro_ops::command_team_military_with_state(
+        &mut engine,
+        team,
+        &ai_state,
+        super::macro_ops::MilitaryCommand::AllOutAssault,
+    );
+
+    assert!(ai_state.recovering_units.contains_key(&ws_id));
+    assert!(matches!(
+        engine.get_unit_by_id(q_id).unwrap().order,
+        UnitOrder::MoveTo { .. }
+    ));
+    assert!(matches!(
+        engine.get_building_by_id(ws_id).unwrap().order,
+        UnitOrder::MoveTo { .. }
+    ));
+
+    // Khi Warship vừa đẻ xong đợt mới (spawn_timer reset về gần 0) -> tiến công cùng đợt lính
+    engine.get_building_mut_by_id(ws_id).unwrap().spawn_timer = 0.2;
+    super::macro_ops::update_team_recovery_states(&mut engine, team, &mut ai_state, 0.5);
+    super::macro_ops::command_team_military_with_state(
+        &mut engine,
+        team,
+        &ai_state,
+        super::macro_ops::MilitaryCommand::AllOutAssault,
+    );
+
+    assert!(!ai_state.recovering_units.contains_key(&ws_id));
+    assert!(matches!(
+        engine.get_building_by_id(ws_id).unwrap().order,
+        UnitOrder::AttackMove { .. }
+    ));
+    assert!(
+        matches!(
+            engine.get_unit_by_id(q_id).unwrap().order,
+            UnitOrder::MoveTo { .. }
+        ),
+        "BroodQueen không bao giờ lao lên tấn công trực diện"
+    );
+
+    // Khi chạm trần supply -> Warship không bị kẹt chờ đẻ quân
+    engine.get_building_mut_by_id(ws_id).unwrap().spawn_timer = 20.0;
+    engine.team_eco_mut(team).supply = 50;
+    super::macro_ops::update_team_recovery_states(&mut engine, team, &mut ai_state, 0.5);
+    assert!(!ai_state.recovering_units.contains_key(&ws_id));
+}
+
+#[test]
+fn test_ai_defend_base_overrides_non_critical_hold() {
+    use crate::components::{UnitOrder, UnitType};
+    let mut engine = GameEngine::new_headless();
+    let team = Team::Enemy;
+    let base_pos = engine.base_pos(team);
+
+    let vg_id = engine.alloc_id();
+    let mut vg = engine.config.create_unit(
+        vg_id,
+        team,
+        UnitType::Vanguard,
+        base_pos.0 - 50.0,
+        base_pos.1 - 50.0,
+    );
+    vg.shield = 0.0;
+    engine.units.push(vg);
+
+    let q_id = engine.alloc_id();
+    let q = engine.config.create_unit(
+        q_id,
+        team,
+        UnitType::BroodQueen,
+        base_pos.0 - 60.0,
+        base_pos.1 - 60.0,
+    );
+    engine.units.push(q);
+
+    // Địch áp sát căn cứ
+    let enemy_id = engine.alloc_id();
+    let enemy = engine.config.create_unit(
+        enemy_id,
+        Team::Player,
+        UnitType::Rifleman,
+        base_pos.0 + 180.0,
+        base_pos.1 + 180.0,
+    );
+    engine.units.push(enemy);
+
+    let mut ai_state = AiState::default();
+    super::macro_ops::update_team_recovery_states(&mut engine, team, &mut ai_state, 0.5);
+    assert!(ai_state.recovering_units.contains_key(&vg_id));
+
+    super::macro_ops::command_team_military_with_state(
+        &mut engine,
+        team,
+        &ai_state,
+        super::macro_ops::MilitaryCommand::DefendBase,
+    );
+
+    assert!(
+        matches!(
+            engine.get_unit_by_id(vg_id).unwrap().order,
+            UnitOrder::AttackMove { .. }
+        ),
+        "Vanguard phải tham gia phòng thủ khẩn cấp khi căn cứ bị uy hiếp"
+    );
+    assert!(
+        matches!(
+            engine.get_unit_by_id(q_id).unwrap().order,
+            UnitOrder::MoveTo { .. }
+        ),
+        "BroodQueen không có sát thương vẫn giữ vị trí an toàn khi phòng thủ"
+    );
+}

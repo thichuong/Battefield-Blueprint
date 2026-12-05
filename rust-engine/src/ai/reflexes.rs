@@ -1,7 +1,8 @@
 use super::macro_ops::{
-    command_team_military, ensure_team_specialization, execute_team_continuous_recruitment,
-    execute_team_defense, execute_team_eco, execute_team_infrastructure, execute_team_training,
-    try_team_research, MilitaryCommand,
+    command_team_military_with_state, enforce_team_recovery_holds, ensure_team_specialization,
+    execute_team_continuous_recruitment, execute_team_defense, execute_team_eco,
+    execute_team_infrastructure, execute_team_training, has_imminent_spawner_wave,
+    try_team_research, update_team_recovery_states, MilitaryCommand,
 };
 use super::reward::AiState;
 use super::state::{
@@ -43,6 +44,9 @@ pub fn update_ai_for_team_with_dt(
     // Tự động phân công thợ mỏ rảnh đi đào quặng
     assign_idle_team_workers(engine, team);
 
+    // Cập nhật trạng thái dừng chờ hồi máu, nạp giáp, hồi phi kiếm hoặc đẻ đợt lính mới
+    update_team_recovery_states(engine, team, ai_state, dt);
+
     // Chu kỳ ra quyết định RL (mỗi 1.5s in-game)
     ai_state.decision_timer += dt;
     if ai_state.decision_timer >= 1.5 {
@@ -61,11 +65,11 @@ pub fn update_ai_for_team_with_dt(
         ai_state.last_state = state;
         engine.set_team_formation(team, formation);
 
-        apply_strategic_action_for_team(engine, team, action);
+        apply_strategic_action_for_team_with_state(engine, team, ai_state, action);
     }
 
     // Luôn duy trì phản xạ vi mô liên tục
-    maintain_continuous_ai_reflexes_for_team(engine, team);
+    maintain_continuous_ai_reflexes_for_team_with_state(engine, team, ai_state);
 }
 
 pub fn assign_idle_team_workers(engine: &mut GameEngine, team: Team) {
@@ -110,6 +114,20 @@ pub fn assign_idle_team_workers(engine: &mut GameEngine, team: Team) {
     }
 }
 
+#[inline]
+fn count_ready_combat(engine: &GameEngine, team: Team, ai_state: &AiState) -> usize {
+    engine
+        .units
+        .iter()
+        .filter(|u| {
+            u.team == team
+                && u.unit_type != UnitType::Engineer
+                && u.unit_type != UnitType::BroodQueen
+                && !ai_state.recovering_units.contains_key(&u.id)
+        })
+        .count()
+}
+
 pub fn apply_strategic_action(engine: &mut GameEngine, action: BotStrategicAction) {
     apply_strategic_action_for_team(engine, Team::Enemy, action);
 }
@@ -119,18 +137,27 @@ pub fn apply_strategic_action_for_team(
     team: Team,
     action: BotStrategicAction,
 ) {
-    // 1. Kiểm tra quân số chiến đấu hiện tại
-    let my_combat = engine
-        .units
-        .iter()
-        .filter(|u| u.team == team && u.unit_type != UnitType::Engineer)
-        .count();
+    let mut ai_state = std::mem::take(engine.team_ai_mut(team));
+    update_team_recovery_states(engine, team, &mut ai_state, 0.0);
+    apply_strategic_action_for_team_with_state(engine, team, &ai_state, action);
+    *engine.team_ai_mut(team) = ai_state;
+}
+
+pub fn apply_strategic_action_for_team_with_state(
+    engine: &mut GameEngine,
+    team: Team,
+    ai_state: &AiState,
+    action: BotStrategicAction,
+) {
+    // 1. Kiểm tra quân số sẵn sàng chiến đấu hiện tại (loại trừ đơn vị đang dừng hồi phục/tạo lính)
+    let ready_combat = count_ready_combat(engine, team, ai_state);
     let tech = engine.team_tech(team);
     let has_endgame_tech = tech.behemoth_mutation
         || tech.void_cataclysm
         || tech.dark_matter_rockets
         || tech.chosen_specialization.is_some();
     let wave_assault_threshold = if has_endgame_tech { 20 } else { 24 };
+    let imminent_spawner_wave = has_imminent_spawner_wave(engine, team);
 
     // Kiểm tra căn cứ có bị đe dọa trực tiếp không
     let base_pos = engine.base_pos(team);
@@ -138,6 +165,9 @@ pub fn apply_strategic_action_for_team(
         engine.are_hostile(team, u.team)
             && ((u.x - base_pos.0).powi(2) + (u.y - base_pos.1).powi(2)) < 800.0_f32.powi(2)
     });
+    let can_assault = base_threat
+        || (ready_combat >= wave_assault_threshold
+            && (!imminent_spawner_wave || ready_combat >= wave_assault_threshold + 6));
 
     match action {
         BotStrategicAction::ExpandEco => {
@@ -249,14 +279,19 @@ pub fn apply_strategic_action_for_team(
                     UnitType::AcidBaneling,
                 ],
             );
-            if my_combat >= wave_assault_threshold || base_threat {
-                command_team_military(engine, team, MilitaryCommand::HarassOrAttack);
+            if can_assault {
+                command_team_military_with_state(
+                    engine,
+                    team,
+                    ai_state,
+                    MilitaryCommand::HarassOrAttack,
+                );
             } else {
-                command_team_military(engine, team, MilitaryCommand::Regroup);
+                command_team_military_with_state(engine, team, ai_state, MilitaryCommand::Regroup);
             }
         }
         BotStrategicAction::DefendAndCounter => {
-            command_team_military(engine, team, MilitaryCommand::DefendBase);
+            command_team_military_with_state(engine, team, ai_state, MilitaryCommand::DefendBase);
             execute_team_training(
                 engine,
                 team,
@@ -279,10 +314,15 @@ pub fn apply_strategic_action_for_team(
                     UnitType::AcidBaneling,
                 ],
             );
-            if my_combat >= wave_assault_threshold || base_threat {
-                command_team_military(engine, team, MilitaryCommand::HarassWorkers);
+            if can_assault {
+                command_team_military_with_state(
+                    engine,
+                    team,
+                    ai_state,
+                    MilitaryCommand::HarassWorkers,
+                );
             } else {
-                command_team_military(engine, team, MilitaryCommand::Regroup);
+                command_team_military_with_state(engine, team, ai_state, MilitaryCommand::Regroup);
             }
         }
         BotStrategicAction::AllOutAssault => {
@@ -297,14 +337,19 @@ pub fn apply_strategic_action_for_team(
                     UnitType::ShockTrooper,
                 ],
             );
-            if my_combat >= wave_assault_threshold || base_threat {
-                command_team_military(engine, team, MilitaryCommand::AllOutAssault);
+            if can_assault {
+                command_team_military_with_state(
+                    engine,
+                    team,
+                    ai_state,
+                    MilitaryCommand::AllOutAssault,
+                );
             } else {
-                command_team_military(engine, team, MilitaryCommand::Regroup);
+                command_team_military_with_state(engine, team, ai_state, MilitaryCommand::Regroup);
             }
         }
         BotStrategicAction::RegroupAndConsolidate => {
-            command_team_military(engine, team, MilitaryCommand::Regroup);
+            command_team_military_with_state(engine, team, ai_state, MilitaryCommand::Regroup);
             execute_team_training(
                 engine,
                 team,
@@ -352,19 +397,34 @@ pub fn apply_strategic_action_for_team(
                     UnitType::Vanguard,
                 ],
             );
-            if my_combat >= wave_assault_threshold || base_threat {
-                command_team_military(engine, team, MilitaryCommand::SiegePush);
+            if can_assault {
+                command_team_military_with_state(
+                    engine,
+                    team,
+                    ai_state,
+                    MilitaryCommand::SiegePush,
+                );
             } else {
-                command_team_military(engine, team, MilitaryCommand::Regroup);
+                command_team_military_with_state(engine, team, ai_state, MilitaryCommand::Regroup);
             }
         }
         BotStrategicAction::CoordinateAllySupport => {
             if let Some(ally_threat_pos) = find_threatened_ally_base(engine, team) {
-                command_team_military(engine, team, MilitaryCommand::SupportAlly(ally_threat_pos));
-            } else if my_combat >= wave_assault_threshold || base_threat {
-                command_team_military(engine, team, MilitaryCommand::AllOutAssault);
+                command_team_military_with_state(
+                    engine,
+                    team,
+                    ai_state,
+                    MilitaryCommand::SupportAlly(ally_threat_pos),
+                );
+            } else if can_assault {
+                command_team_military_with_state(
+                    engine,
+                    team,
+                    ai_state,
+                    MilitaryCommand::AllOutAssault,
+                );
             } else {
-                command_team_military(engine, team, MilitaryCommand::Regroup);
+                command_team_military_with_state(engine, team, ai_state, MilitaryCommand::Regroup);
             }
             execute_team_training(
                 engine,
@@ -389,12 +449,17 @@ pub fn apply_strategic_action_for_team(
                     UnitType::AcidBaneling,
                 ],
             );
-            if my_combat >= wave_assault_threshold || base_threat {
+            if can_assault {
                 let weakest = find_weakest_hostile_team(engine, team);
                 let weakest_base = engine.base_pos(weakest);
-                command_team_military(engine, team, MilitaryCommand::AttackSpecific(weakest_base));
+                command_team_military_with_state(
+                    engine,
+                    team,
+                    ai_state,
+                    MilitaryCommand::AttackSpecific(weakest_base),
+                );
             } else {
-                command_team_military(engine, team, MilitaryCommand::Regroup);
+                command_team_military_with_state(engine, team, ai_state, MilitaryCommand::Regroup);
             }
         }
     }
@@ -405,6 +470,17 @@ pub fn maintain_continuous_ai_reflexes(engine: &mut GameEngine) {
 }
 
 pub fn maintain_continuous_ai_reflexes_for_team(engine: &mut GameEngine, team: Team) {
+    let mut ai_state = std::mem::take(engine.team_ai_mut(team));
+    update_team_recovery_states(engine, team, &mut ai_state, 0.0);
+    maintain_continuous_ai_reflexes_for_team_with_state(engine, team, &ai_state);
+    *engine.team_ai_mut(team) = ai_state;
+}
+
+pub fn maintain_continuous_ai_reflexes_for_team_with_state(
+    engine: &mut GameEngine,
+    team: Team,
+    ai_state: &AiState,
+) {
     let _opp_team = find_primary_hostile_team(engine, team);
     let base_pos = engine.base_pos(team);
 
@@ -829,11 +905,7 @@ pub fn maintain_continuous_ai_reflexes_for_team(engine: &mut GameEngine, team: T
     execute_team_continuous_recruitment(engine, team);
 
     // 6. Điều phối tác chiến
-    let my_combat = engine
-        .units
-        .iter()
-        .filter(|u| u.team == team && u.unit_type != UnitType::Engineer)
-        .count();
+    let ready_combat = count_ready_combat(engine, team, ai_state);
 
     // 6.1. Nếu căn cứ phe mình hoặc đồng minh bị đe dọa trực tiếp (<750px), phòng thủ
     let has_threat = engine.units.iter().any(|u| {
@@ -841,28 +913,31 @@ pub fn maintain_continuous_ai_reflexes_for_team(engine: &mut GameEngine, team: T
             && ((u.x - base_pos.0).powi(2) + (u.y - base_pos.1).powi(2)) < 750.0_f32.powi(2)
     });
     if has_threat {
-        command_team_military(engine, team, MilitaryCommand::DefendBase);
+        command_team_military_with_state(engine, team, ai_state, MilitaryCommand::DefendBase);
         return;
     }
 
-    // 6.2. Tiến công: Chỉ phát động tấn công khi đã tập trung thành đợt lớn
+    // 6.2. Tiến công: Chỉ phát động tấn công khi đã tập trung thành đợt lớn quân sẵn sàng (và chờ Chiến hạm nếu sắp đẻ xong đợt)
     let tech = engine.team_tech(team);
     let has_endgame_tech = tech.behemoth_mutation
         || tech.void_cataclysm
         || tech.dark_matter_rockets
         || tech.chosen_specialization.is_some();
     let assault_threshold = if has_endgame_tech { 20 } else { 24 };
+    let imminent_spawner_wave = has_imminent_spawner_wave(engine, team);
 
-    // Chỉ khi đạt quân số đợt lớn mới xuất quân AllOutAssault
-    if my_combat >= assault_threshold {
-        command_team_military(engine, team, MilitaryCommand::AllOutAssault);
+    // Chỉ khi đạt quân số đợt lớn sẵn sàng mới xuất quân AllOutAssault
+    if ready_combat >= assault_threshold
+        && (!imminent_spawner_wave || ready_combat >= assault_threshold + 6)
+    {
+        command_team_military_with_state(engine, team, ai_state, MilitaryCommand::AllOutAssault);
         return;
-    } else if my_combat < 10 {
-        // Nếu đợt quân tấn công trước đó bị hao hụt chỉ còn dưới 10 con lính, chủ động rút về tập kết
-        command_team_military(engine, team, MilitaryCommand::Regroup);
+    } else if ready_combat < 10 {
+        // Nếu đợt quân tấn công trước đó bị hao hụt chỉ còn dưới 10 con lính sẵn sàng, chủ động rút về tập kết
+        command_team_military_with_state(engine, team, ai_state, MilitaryCommand::Regroup);
     }
 
-    // 6.3. Tập kết quân mới sinh
+    // 6.3. Tập kết quân mới sinh (bỏ qua đơn vị đang dừng hồi phục / BroodQueen)
     let center = (crate::map::MAP_WIDTH * 0.5, crate::map::MAP_HEIGHT * 0.5);
     let dx = center.0 - base_pos.0;
     let dy = center.1 - base_pos.1;
@@ -875,6 +950,8 @@ pub fn maintain_continuous_ai_reflexes_for_team(engine: &mut GameEngine, team: T
         .filter(|u| {
             u.team == team
                 && u.unit_type != UnitType::Engineer
+                && u.unit_type != UnitType::BroodQueen
+                && !ai_state.recovering_units.contains_key(&u.id)
                 && u.order == UnitOrder::Idle
                 && ((u.x - base_pos.0).powi(2) + (u.y - base_pos.1).powi(2)) < 650.0_f32.powi(2)
         })
@@ -896,4 +973,6 @@ pub fn maintain_continuous_ai_reflexes_for_team(engine: &mut GameEngine, team: T
             }
         }
     }
+
+    enforce_team_recovery_holds(engine, team, ai_state, false, true, None);
 }
