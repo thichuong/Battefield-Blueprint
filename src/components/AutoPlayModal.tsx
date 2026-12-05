@@ -21,6 +21,7 @@ import {
   AutoAction,
   TurretDefenseLine,
   TechState,
+  SpecializationPath,
 } from '../bridge/wasmBridge';
 import { TurretDefenseModal } from './TurretDefenseModal';
 
@@ -32,7 +33,14 @@ interface AutoPlayModalProps {
   onUpdateConfig: (newConfig: AutoPlayConfig) => void;
 }
 
-const ALL_UNIT_TYPES = [
+interface UnitOptionConfig {
+  id: string;
+  name: string;
+  requiresTech: keyof TechState | null;
+  requiresSpec?: SpecializationPath;
+}
+
+const ALL_UNIT_TYPES: UnitOptionConfig[] = [
   { id: 'Engineer', name: 'Engineer (Thợ mỏ)', requiresTech: null },
   { id: 'ShockTrooper', name: 'ShockTrooper (Kiếm)', requiresTech: null },
   { id: 'Rifleman', name: 'Rifleman (Súng)', requiresTech: null },
@@ -43,8 +51,19 @@ const ALL_UNIT_TYPES = [
   { id: 'VoidWarlock', name: 'VoidWarlock (Vu sư)', requiresTech: 'void_cataclysm' },
   { id: 'BehemothTitan', name: 'BehemothTitan (Titan)', requiresTech: 'behemoth_mutation' },
   { id: 'AcidBaneling', name: 'AcidBaneling (Bọ nổ)', requiresTech: 'acid_banelings' },
-  { id: 'BroodQueen', name: 'BroodQueen (Bọ nữ hoàng)', requiresTech: null },
+  { id: 'BroodQueen', name: 'BroodQueen (Bọ nữ hoàng)', requiresTech: null, requiresSpec: 'monster' },
 ];
+
+const isUnitUnlocked = (unit: UnitOptionConfig, techState?: TechState): boolean => {
+  if (!techState) return true;
+  if (unit.requiresSpec && techState.chosen_specialization !== unit.requiresSpec) {
+    return false;
+  }
+  if (unit.requiresTech && !techState[unit.requiresTech]) {
+    return false;
+  }
+  return true;
+};
 
 export const AutoPlayModal: React.FC<AutoPlayModalProps> = ({
   isOpen,
@@ -58,11 +77,7 @@ export const AutoPlayModal: React.FC<AutoPlayModalProps> = ({
 
   if (!isOpen) return null;
 
-  const availableUnits = ALL_UNIT_TYPES.filter((u) => {
-    if (!u.requiresTech) return true;
-    if (!techState) return true;
-    return !!(techState as any)[u.requiresTech];
-  });
+  const availableUnits = ALL_UNIT_TYPES.filter((u) => isUnitUnlocked(u, techState));
 
   const handleUpdateDefenseLine = (newLine: TurretDefenseLine) => {
     onUpdateConfig({
@@ -943,39 +958,57 @@ export const AutoPlayModal: React.FC<AutoPlayModalProps> = ({
                           </div>
                         )}
 
-                        {card.action.type === 'TrainUnit' && (
-                          <div className="flex items-center gap-1">
-                            <select
-                              value={card.action.unit_type || (availableUnits[0]?.id || 'ShockTrooper')}
-                              onChange={(e) =>
-                                handleUpdateCardAction(cardIdx, {
-                                  ...card.action,
-                                  unit_type: e.target.value,
-                                })
-                              }
-                              className="bg-slate-900 border border-slate-700 text-xs rounded px-2 py-1 max-w-[200px]"
-                            >
-                              {availableUnits.map((u) => (
-                                <option key={u.id} value={u.id}>
-                                  {u.name}
-                                </option>
-                              ))}
-                            </select>
-                            <span>SL:</span>
-                            <input
-                              type="number"
-                              min="1"
-                              value={card.action.count ?? 1}
-                              onChange={(e) =>
-                                handleUpdateCardAction(cardIdx, {
-                                  ...card.action,
-                                  count: parseInt(e.target.value) || 1,
-                                })
-                              }
-                              className="w-12 bg-slate-900 border border-slate-700 px-1 py-1 text-xs rounded"
-                            />
-                          </div>
-                        )}
+                        {card.action.type === 'TrainUnit' && (() => {
+                          const selectedUnitId = card.action.unit_type || 'ShockTrooper';
+                          const selectedUnitInfo = ALL_UNIT_TYPES.find((u) => u.id === selectedUnitId);
+                          const selectedLocked = selectedUnitInfo
+                            ? !isUnitUnlocked(selectedUnitInfo, techState)
+                            : false;
+
+                          return (
+                            <div className="flex flex-col gap-1">
+                              <div className="flex items-center gap-1">
+                                <select
+                                  value={selectedUnitId}
+                                  onChange={(e) =>
+                                    handleUpdateCardAction(cardIdx, {
+                                      ...card.action,
+                                      unit_type: e.target.value,
+                                    })
+                                  }
+                                  className="bg-slate-900 border border-slate-700 text-xs rounded px-2 py-1 max-w-[230px]"
+                                >
+                                  {ALL_UNIT_TYPES.map((u) => {
+                                    const unlocked = isUnitUnlocked(u, techState);
+                                    return (
+                                      <option key={u.id} value={u.id}>
+                                        {unlocked ? u.name : `🔒 ${u.name} (Chưa mở khóa)`}
+                                      </option>
+                                    );
+                                  })}
+                                </select>
+                                <span>SL:</span>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={card.action.count ?? 1}
+                                  onChange={(e) =>
+                                    handleUpdateCardAction(cardIdx, {
+                                      ...card.action,
+                                      count: parseInt(e.target.value) || 1,
+                                    })
+                                  }
+                                  className="w-12 bg-slate-900 border border-slate-700 px-1 py-1 text-xs rounded"
+                                />
+                              </div>
+                              {selectedLocked && (
+                                <span className="text-[10px] text-amber-400/90">
+                                  🔒 Chưa mở khóa — tự động bỏ qua khi chưa mở và tự mua ngay khi mở khóa.
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         {card.action.type === 'BuildStructure' && (
                           <div className="flex items-center gap-1">
