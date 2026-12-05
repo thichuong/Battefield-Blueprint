@@ -2,7 +2,7 @@ use super::macro_ops::{
     command_team_military_with_state, enforce_team_recovery_holds, ensure_team_specialization,
     execute_team_continuous_recruitment, execute_team_defense, execute_team_eco,
     execute_team_infrastructure, execute_team_training, has_imminent_spawner_wave,
-    try_team_research, update_team_recovery_states, MilitaryCommand,
+    spec_tactical_profile, try_team_research, update_team_recovery_states, MilitaryCommand,
 };
 use super::reward::AiState;
 use super::state::{
@@ -56,9 +56,17 @@ pub fn update_ai_for_team_with_dt(
         let action = ai_state
             .rl_brain
             .select_action(&state, ai_state.training_enabled);
-        let formation = ai_state
+        let rl_formation = ai_state
             .rl_brain
             .select_formation(&state, ai_state.training_enabled);
+        let tech = engine.team_tech(team);
+        let has_endgame_tech = tech.behemoth_mutation
+            || tech.void_cataclysm
+            || tech.dark_matter_rockets
+            || tech.chosen_specialization.is_some();
+        let formation = spec_tactical_profile(tech.chosen_specialization, has_endgame_tech)
+            .preferred_formation
+            .unwrap_or(rl_formation);
 
         ai_state.current_action = action;
         ai_state.current_formation = formation;
@@ -128,6 +136,19 @@ fn count_ready_combat(engine: &GameEngine, team: Team, ai_state: &AiState) -> us
         .count()
 }
 
+fn spec_attack_command(engine: &GameEngine, team: Team) -> MilitaryCommand {
+    match engine.team_tech(team).chosen_specialization {
+        Some(crate::resources::SpecializationPath::Science) => MilitaryCommand::SiegePush,
+        Some(crate::resources::SpecializationPath::Magic) => {
+            let weakest = find_weakest_hostile_team(engine, team);
+            MilitaryCommand::AttackSpecific(engine.base_pos(weakest))
+        }
+        Some(crate::resources::SpecializationPath::Monster) | None => {
+            MilitaryCommand::AllOutAssault
+        }
+    }
+}
+
 pub fn apply_strategic_action(engine: &mut GameEngine, action: BotStrategicAction) {
     apply_strategic_action_for_team(engine, Team::Enemy, action);
 }
@@ -156,7 +177,8 @@ pub fn apply_strategic_action_for_team_with_state(
         || tech.void_cataclysm
         || tech.dark_matter_rockets
         || tech.chosen_specialization.is_some();
-    let wave_assault_threshold = if has_endgame_tech { 20 } else { 24 };
+    let wave_assault_threshold =
+        spec_tactical_profile(tech.chosen_specialization, has_endgame_tech).assault_threshold;
     let imminent_spawner_wave = has_imminent_spawner_wave(engine, team);
 
     // Kiểm tra căn cứ có bị đe dọa trực tiếp không
@@ -231,6 +253,7 @@ pub fn apply_strategic_action_for_team_with_state(
                 &[
                     UnitType::VoidWarlock,
                     UnitType::TaoistSwordmaster,
+                    UnitType::Vanguard,
                     UnitType::DarkRocketeer,
                     UnitType::Rifleman,
                 ],
@@ -917,23 +940,29 @@ pub fn maintain_continuous_ai_reflexes_for_team_with_state(
         return;
     }
 
-    // 6.2. Tiến công: Chỉ phát động tấn công khi đã tập trung thành đợt lớn quân sẵn sàng (và chờ Chiến hạm nếu sắp đẻ xong đợt)
+    // 6.2. Tiến công theo đặc trưng nhánh chuyên hóa (Science: SiegePush + Box, Magic: AttackSpecific + Scatter, Monster: AllOutAssault + Wedge)
     let tech = engine.team_tech(team);
+    let chosen_spec = tech.chosen_specialization;
     let has_endgame_tech = tech.behemoth_mutation
         || tech.void_cataclysm
         || tech.dark_matter_rockets
-        || tech.chosen_specialization.is_some();
-    let assault_threshold = if has_endgame_tech { 20 } else { 24 };
+        || chosen_spec.is_some();
+    let profile = spec_tactical_profile(chosen_spec, has_endgame_tech);
+    if let Some(pref_form) = profile.preferred_formation {
+        engine.set_team_formation(team, pref_form);
+    }
+    let assault_threshold = profile.assault_threshold;
+    let retreat_threshold = profile.retreat_threshold;
     let imminent_spawner_wave = has_imminent_spawner_wave(engine, team);
 
-    // Chỉ khi đạt quân số đợt lớn sẵn sàng mới xuất quân AllOutAssault
     if ready_combat >= assault_threshold
         && (!imminent_spawner_wave || ready_combat >= assault_threshold + 6)
     {
-        command_team_military_with_state(engine, team, ai_state, MilitaryCommand::AllOutAssault);
+        let atk_cmd = spec_attack_command(engine, team);
+        command_team_military_with_state(engine, team, ai_state, atk_cmd);
         return;
-    } else if ready_combat < 10 {
-        // Nếu đợt quân tấn công trước đó bị hao hụt chỉ còn dưới 10 con lính sẵn sàng, chủ động rút về tập kết
+    } else if ready_combat < retreat_threshold {
+        // Khi quân số tụt dưới ngưỡng rút lui của nhánh, chủ động rút về tập kết bảo toàn lực lượng
         command_team_military_with_state(engine, team, ai_state, MilitaryCommand::Regroup);
     }
 

@@ -2,6 +2,42 @@ use super::state::find_primary_hostile_team;
 use crate::components::*;
 use crate::GameEngine;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpecTacticalProfile {
+    pub assault_threshold: usize,
+    pub retreat_threshold: usize,
+    pub preferred_formation: Option<FormationType>,
+}
+
+/// Hồ sơ chiến thuật đặc trưng cho từng hướng chuyên hóa sau khi mở khóa toàn bộ cây công nghệ cơ bản.
+pub fn spec_tactical_profile(
+    spec: Option<crate::resources::SpecializationPath>,
+    has_endgame_tech: bool,
+) -> SpecTacticalProfile {
+    match spec {
+        Some(crate::resources::SpecializationPath::Science) => SpecTacticalProfile {
+            assault_threshold: 20,
+            retreat_threshold: 10,
+            preferred_formation: Some(FormationType::Box),
+        },
+        Some(crate::resources::SpecializationPath::Magic) => SpecTacticalProfile {
+            assault_threshold: 22,
+            retreat_threshold: 12,
+            preferred_formation: Some(FormationType::Scatter),
+        },
+        Some(crate::resources::SpecializationPath::Monster) => SpecTacticalProfile {
+            assault_threshold: 16,
+            retreat_threshold: 7,
+            preferred_formation: Some(FormationType::Wedge),
+        },
+        None => SpecTacticalProfile {
+            assault_threshold: if has_endgame_tech { 20 } else { 24 },
+            retreat_threshold: 10,
+            preferred_formation: None,
+        },
+    }
+}
+
 pub fn ensure_team_specialization(engine: &mut GameEngine, team: Team) {
     let tech = engine.team_tech(team);
     if !crate::simulation::is_full_tech_tree_unlocked(tech) || tech.chosen_specialization.is_some()
@@ -11,58 +47,20 @@ pub fn ensure_team_specialization(engine: &mut GameEngine, team: Team) {
 
     let action = engine.team_ai(team).current_action;
     let chosen = match action {
-        crate::rl::BotStrategicAction::TechScienceBranch
-        | crate::rl::BotStrategicAction::SiegeArtilleryPush => {
+        crate::rl::BotStrategicAction::TechScienceBranch => {
             crate::resources::SpecializationPath::Science
         }
         crate::rl::BotStrategicAction::TechMagicBranch => {
             crate::resources::SpecializationPath::Magic
         }
-        crate::rl::BotStrategicAction::TechMonsterBranch
-        | crate::rl::BotStrategicAction::MilitarySwarmRush => {
+        crate::rl::BotStrategicAction::TechMonsterBranch => {
             crate::resources::SpecializationPath::Monster
         }
-        _ => {
-            let mut sci_score = 0usize;
-            let mut mag_score = 0usize;
-            let mut mon_score = 0usize;
-            for u in &engine.units {
-                if u.team != team {
-                    continue;
-                }
-                match u.unit_type {
-                    UnitType::LaserMarksman | UnitType::DarkRocketeer | UnitType::Vanguard => {
-                        sci_score += 1;
-                    }
-                    UnitType::VoidWarlock
-                    | UnitType::ForbiddenWarlock
-                    | UnitType::Sage
-                    | UnitType::TaoistSwordmaster
-                    | UnitType::SwordmasterNascentSoul
-                    | UnitType::SwordmasterSpiritSevering
-                    | UnitType::SwordmasterTribulation => {
-                        mag_score += 1;
-                    }
-                    UnitType::BehemothTitan | UnitType::AcidBaneling => {
-                        mon_score += 1;
-                    }
-                    _ => {}
-                }
-            }
-            if sci_score > mag_score && sci_score > mon_score {
-                crate::resources::SpecializationPath::Science
-            } else if mag_score > sci_score && mag_score > mon_score {
-                crate::resources::SpecializationPath::Magic
-            } else if mon_score > sci_score && mon_score > mag_score {
-                crate::resources::SpecializationPath::Monster
-            } else {
-                match (team.index() + ((engine.game_time / 45.0) as usize)) % 3 {
-                    0 => crate::resources::SpecializationPath::Science,
-                    1 => crate::resources::SpecializationPath::Magic,
-                    _ => crate::resources::SpecializationPath::Monster,
-                }
-            }
-        }
+        _ => match fastrand::usize(0..3) {
+            0 => crate::resources::SpecializationPath::Science,
+            1 => crate::resources::SpecializationPath::Magic,
+            _ => crate::resources::SpecializationPath::Monster,
+        },
     };
     crate::simulation::process_choose_specialization(engine.team_tech_mut(team), chosen);
 }
@@ -125,40 +123,85 @@ pub fn execute_team_continuous_recruitment(engine: &mut GameEngine, team: Team) 
         .map(|b| b.id)
         .collect();
 
-    let count_unit = |ut: UnitType| -> usize {
+    let count_units = |types: &[UnitType]| -> usize {
         engine
             .units
             .iter()
-            .filter(|u| u.team == team && u.unit_type == ut)
+            .filter(|u| u.team == team && types.contains(&u.unit_type))
             .count()
     };
-    let titans = count_unit(UnitType::BehemothTitan);
-    let rockets = count_unit(UnitType::DarkRocketeer);
-    let lasers = count_unit(UnitType::LaserMarksman);
-    let warlocks = count_unit(UnitType::VoidWarlock);
-    let swords = count_unit(UnitType::TaoistSwordmaster);
-    let shields = count_unit(UnitType::Vanguard);
-    let banelings = count_unit(UnitType::AcidBaneling);
-    let queens = count_unit(UnitType::BroodQueen);
+    let titans = count_units(&[UnitType::BehemothTitan, UnitType::SuperTitan]);
+    let rockets = count_units(&[UnitType::DarkRocketeer]);
+    let lasers = count_units(&[UnitType::LaserMarksman]);
+    let warlocks = count_units(&[
+        UnitType::VoidWarlock,
+        UnitType::ForbiddenWarlock,
+        UnitType::Sage,
+    ]);
+    let swords = count_units(&[
+        UnitType::TaoistSwordmaster,
+        UnitType::SwordmasterNascentSoul,
+        UnitType::SwordmasterSpiritSevering,
+        UnitType::SwordmasterTribulation,
+    ]);
+    let shields = count_units(&[UnitType::Vanguard]);
+    let banelings = count_units(&[UnitType::AcidBaneling]);
+    let queens = count_units(&[UnitType::BroodQueen]);
+    let troopers = count_units(&[UnitType::ShockTrooper]);
 
     let eco = engine.team_eco(team);
-    let baneling_quota = if eco.minerals >= 450.0 && eco.energy >= 200.0 {
-        2
-    } else {
-        1
+    let chosen_spec = engine.team_tech(team).chosen_specialization;
+    let baneling_quota = match chosen_spec {
+        Some(crate::resources::SpecializationPath::Monster) => 6,
+        Some(_) => 0,
+        None => {
+            if eco.minerals >= 450.0 && eco.energy >= 200.0 {
+                2
+            } else {
+                1
+            }
+        }
     };
 
-    // Sắp xếp thứ tự ưu tiên: Binh chủng chủ lực đứng trước, AcidBaneling đứng cuối với quota thấp
-    let mut candidate_order = vec![
-        (UnitType::BroodQueen, queens, 2, 1),
-        (UnitType::BehemothTitan, titans, 4, 1),
-        (UnitType::DarkRocketeer, rockets, 6, 2),
-        (UnitType::LaserMarksman, lasers, 5, 3),
-        (UnitType::VoidWarlock, warlocks, 4, 4),
-        (UnitType::TaoistSwordmaster, swords, 5, 5),
-        (UnitType::Vanguard, shields, 4, 6),
-        (UnitType::AcidBaneling, banelings, baneling_quota, 10),
-    ];
+    // Cơ cấu binh chủng đặc trưng theo hướng chuyên hóa
+    let mut candidate_order = match chosen_spec {
+        Some(crate::resources::SpecializationPath::Science) => vec![
+            (UnitType::DarkRocketeer, rockets, 8, 1),
+            (UnitType::LaserMarksman, lasers, 7, 2),
+            (UnitType::Vanguard, shields, 6, 3),
+            (UnitType::BehemothTitan, titans, 2, 4),
+            (UnitType::VoidWarlock, warlocks, 1, 5),
+            (UnitType::TaoistSwordmaster, swords, 1, 6),
+        ],
+        Some(crate::resources::SpecializationPath::Magic) => vec![
+            (UnitType::TaoistSwordmaster, swords, 9, 1),
+            (UnitType::VoidWarlock, warlocks, 8, 2),
+            (UnitType::Vanguard, shields, 5, 3),
+            (UnitType::LaserMarksman, lasers, 2, 4),
+            (UnitType::DarkRocketeer, rockets, 2, 5),
+            (UnitType::BehemothTitan, titans, 2, 6),
+        ],
+        Some(crate::resources::SpecializationPath::Monster) => vec![
+            (UnitType::BroodQueen, queens, 5, 1),
+            (UnitType::BehemothTitan, titans, 8, 2),
+            (UnitType::AcidBaneling, banelings, baneling_quota, 3),
+            (UnitType::ShockTrooper, troopers, 4, 4),
+            (UnitType::LaserMarksman, lasers, 2, 5),
+            (UnitType::DarkRocketeer, rockets, 2, 6),
+            (UnitType::Vanguard, shields, 2, 7),
+            (UnitType::VoidWarlock, warlocks, 1, 8),
+            (UnitType::TaoistSwordmaster, swords, 1, 9),
+        ],
+        None => vec![
+            (UnitType::BehemothTitan, titans, 3, 1),
+            (UnitType::DarkRocketeer, rockets, 4, 2),
+            (UnitType::LaserMarksman, lasers, 4, 3),
+            (UnitType::VoidWarlock, warlocks, 3, 4),
+            (UnitType::TaoistSwordmaster, swords, 4, 5),
+            (UnitType::Vanguard, shields, 4, 6),
+            (UnitType::AcidBaneling, banelings, baneling_quota, 10),
+        ],
+    };
     candidate_order.sort_by_key(|&(_, cur, quota, prio)| {
         if cur >= quota {
             1000 + cur * 10 + prio
@@ -183,10 +226,16 @@ pub fn execute_team_continuous_recruitment(engine: &mut GameEngine, team: Team) 
             if !crate::autoplay::can_train_unit(&tech, u_type) {
                 continue;
             }
-            // Hạn chế chặt chẽ AcidBaneling: chỉ mua khi cực kỳ dư dả, không spam làm cạn kiệt tài nguyên
+            // Kiểm soát AcidBaneling: trước chuyên hóa giữ giới hạn chặt, nhánh Monster được thả bầy đàn
             if u_type == UnitType::AcidBaneling {
                 let eco = engine.team_eco(team);
-                if cur_cnt >= quota || (cur_cnt >= 1 && eco.minerals < 350.0) {
+                let min_floor = if chosen_spec == Some(crate::resources::SpecializationPath::Monster)
+                {
+                    180.0
+                } else {
+                    350.0
+                };
+                if cur_cnt >= quota || (cur_cnt >= 1 && eco.minerals < min_floor) {
                     continue;
                 }
             }
@@ -718,6 +767,10 @@ pub fn try_team_research(engine: &mut GameEngine, team: Team, tech_chain: &[&str
 }
 
 pub fn execute_team_training(engine: &mut GameEngine, team: Team, candidate_units: &[UnitType]) {
+    if engine.team_tech(team).chosen_specialization.is_some() {
+        execute_team_continuous_recruitment(engine, team);
+        return;
+    }
     let (supply, max_supply) = {
         let eco = engine.team_eco(team);
         (eco.supply, eco.max_supply)
@@ -975,6 +1028,7 @@ pub fn update_team_recovery_states(
                     shield_broken || hp_low
                 }
             }
+            UnitType::AcidBaneling => false,
             _ if has_bell => {
                 let enter_ratio = if u.max_hp > 450.0 { 0.35 } else { 0.55 };
                 if prev_elapsed.is_some() {
@@ -1095,7 +1149,48 @@ fn compute_safe_hold_pos(
     }
 }
 
-/// Giữ các đơn vị đang hồi phục hoặc tạo lính ở vị trí an toàn (lùi về hậu tuyến nếu gần địch, dừng yên nếu đã an toàn).
+#[inline]
+fn axis_projection(origin: (f32, f32), dir: (f32, f32), point: (f32, f32)) -> f32 {
+    (point.0 - origin.0) * dir.0 + (point.1 - origin.1) * dir.1
+}
+
+/// Tính vị trí hỗ trợ trung tuyến an toàn cho đơn vị/công trình tạo lính (Warship, BroodQueen):
+/// tiến lên một phần theo trục chiến trường để lính sinh ra gần mặt trận, nhưng luôn giữ
+/// khoảng cách phía sau đội hình và không vượt quá trần an toàn trước căn cứ địch.
+fn compute_spawner_support_pos(
+    base_pos: (f32, f32),
+    ready_center: (f32, f32),
+    target_pos: (f32, f32),
+    is_regroup_or_defend: bool,
+    back_offset: f32,
+    min_enemy_standoff: f32,
+    max_forward_ratio: f32,
+) -> ((f32, f32), f32, (f32, f32)) {
+    let dx = target_pos.0 - base_pos.0;
+    let dy = target_pos.1 - base_pos.1;
+    let total_dist = (dx * dx + dy * dy).sqrt().max(1.0);
+    let dir = (dx / total_dist, dy / total_dist);
+
+    let rally = default_team_rally(base_pos);
+    let min_stage = 350.0_f32.min(total_dist * 0.40);
+    let max_stage = (total_dist - min_enemy_standoff)
+        .min(total_dist * max_forward_ratio)
+        .max(min_stage);
+
+    if is_regroup_or_defend {
+        return (rally, min_stage, dir);
+    }
+
+    let army_proj = axis_projection(base_pos, dir, ready_center).clamp(0.0, total_dist);
+    let desired_proj = (army_proj - back_offset).clamp(min_stage, max_stage);
+    let pos = clamp_to_map(
+        base_pos.0 + dir.0 * desired_proj,
+        base_pos.1 + dir.1 * desired_proj,
+    );
+    (pos, max_stage, dir)
+}
+
+/// Giữ các đơn vị đang hồi phục hoặc tạo lính ở vị trí an toàn (tiến một phần ra gần chiến trường khi an toàn, lùi về hậu tuyến nếu gần địch).
 pub fn enforce_team_recovery_holds(
     engine: &mut GameEngine,
     team: Team,
@@ -1104,6 +1199,26 @@ pub fn enforce_team_recovery_holds(
     is_regroup: bool,
     ready_center_override: Option<(f32, f32)>,
 ) {
+    enforce_team_recovery_holds_with_target(
+        engine,
+        team,
+        ai_state,
+        is_defend_base,
+        is_regroup,
+        ready_center_override,
+        None,
+    );
+}
+
+fn enforce_team_recovery_holds_with_target(
+    engine: &mut GameEngine,
+    team: Team,
+    ai_state: &super::reward::AiState,
+    is_defend_base: bool,
+    is_regroup: bool,
+    ready_center_override: Option<(f32, f32)>,
+    attack_target_override: Option<(f32, f32)>,
+) {
     let factions = engine.team_factions();
     let my_faction = engine.get_faction(team);
     engine
@@ -1111,6 +1226,8 @@ pub fn enforce_team_recovery_holds(
         .ensure_synced(&engine.units, &engine.buildings, &factions);
 
     let base_pos = engine.base_pos(team);
+    let opp_team = find_primary_hostile_team(engine, team);
+    let target_pos = attack_target_override.unwrap_or_else(|| engine.base_pos(opp_team));
     let ready_center = ready_center_override.unwrap_or_else(|| {
         let mut sum_x = 0.0;
         let mut sum_y = 0.0;
@@ -1132,7 +1249,26 @@ pub fn enforce_team_recovery_holds(
         }
     });
 
-    let safe_hold_pos = compute_safe_hold_pos(base_pos, ready_center, is_defend_base || is_regroup);
+    let retreat_hold_pos = compute_safe_hold_pos(base_pos, ready_center, is_defend_base || is_regroup);
+    let rally_pos = default_team_rally(base_pos);
+    let (queen_support_pos, _, _) = compute_spawner_support_pos(
+        base_pos,
+        ready_center,
+        target_pos,
+        is_defend_base || is_regroup,
+        480.0,
+        850.0,
+        0.58,
+    );
+    let (warship_support_pos, warship_max_proj, battle_dir) = compute_spawner_support_pos(
+        base_pos,
+        ready_center,
+        target_pos,
+        is_defend_base || is_regroup,
+        360.0,
+        700.0,
+        0.65,
+    );
 
     for u in engine.units.iter_mut() {
         if u.team != team || u.unit_type == UnitType::Engineer {
@@ -1149,20 +1285,18 @@ pub fn enforce_team_recovery_holds(
                 );
                 if near_hostile {
                     u.order = UnitOrder::MoveTo {
-                        x: safe_hold_pos.0,
-                        y: safe_hold_pos.1,
+                        x: rally_pos.0,
+                        y: rally_pos.1,
                     };
-                } else if holding_for_wave {
-                    u.order = UnitOrder::MoveTo { x: u.x, y: u.y };
                 } else {
                     let dist_sq =
-                        (u.x - safe_hold_pos.0).powi(2) + (u.y - safe_hold_pos.1).powi(2);
+                        (u.x - queen_support_pos.0).powi(2) + (u.y - queen_support_pos.1).powi(2);
                     if dist_sq > 120.0_f32.powi(2) {
                         u.order = UnitOrder::MoveTo {
-                            x: safe_hold_pos.0,
-                            y: safe_hold_pos.1,
+                            x: queen_support_pos.0,
+                            y: queen_support_pos.1,
                         };
-                    } else {
+                    } else if holding_for_wave || dist_sq <= 120.0_f32.powi(2) {
                         u.order = UnitOrder::MoveTo { x: u.x, y: u.y };
                     }
                 }
@@ -1175,8 +1309,8 @@ pub fn enforce_team_recovery_holds(
                 );
                 if near_hostile {
                     u.order = UnitOrder::MoveTo {
-                        x: safe_hold_pos.0,
-                        y: safe_hold_pos.1,
+                        x: retreat_hold_pos.0,
+                        y: retreat_hold_pos.1,
                     };
                 } else {
                     u.order = UnitOrder::MoveTo { x: u.x, y: u.y };
@@ -1197,11 +1331,51 @@ pub fn enforce_team_recovery_holds(
             );
             if near_hostile {
                 b.order = UnitOrder::MoveTo {
-                    x: safe_hold_pos.0,
-                    y: safe_hold_pos.1,
+                    x: rally_pos.0,
+                    y: rally_pos.1,
                 };
+            } else if b.building_type == BuildingType::Warship {
+                let dist_sq = (b.x - warship_support_pos.0).powi(2)
+                    + (b.y - warship_support_pos.1).powi(2);
+                if dist_sq > 140.0_f32.powi(2) {
+                    b.order = UnitOrder::MoveTo {
+                        x: warship_support_pos.0,
+                        y: warship_support_pos.1,
+                    };
+                } else {
+                    b.order = UnitOrder::MoveTo { x: b.x, y: b.y };
+                }
             } else {
                 b.order = UnitOrder::MoveTo { x: b.x, y: b.y };
+            }
+        } else if b.building_type == BuildingType::Warship && !is_defend_base && !is_regroup {
+            // Hạn chế Warship lên quá cao: nếu vượt trần trung tuyến hoặc AttackMove trỏ sâu vào căn cứ địch thì kéo về vị trí hỗ trợ
+            let b_proj = axis_projection(base_pos, battle_dir, (b.x, b.y));
+            if b_proj > warship_max_proj + 100.0 {
+                let near_hostile = engine.spatial_grid.has_hostile_in_radius(
+                    glam::Vec2::new(b.x, b.y),
+                    380.0,
+                    my_faction,
+                );
+                b.order = if near_hostile {
+                    UnitOrder::MoveTo {
+                        x: warship_support_pos.0,
+                        y: warship_support_pos.1,
+                    }
+                } else {
+                    UnitOrder::AttackMove {
+                        x: warship_support_pos.0,
+                        y: warship_support_pos.1,
+                    }
+                };
+            } else if let UnitOrder::AttackMove { x, y } = b.order {
+                let dest_proj = axis_projection(base_pos, battle_dir, (x, y));
+                if dest_proj > warship_max_proj + 80.0 {
+                    b.order = UnitOrder::AttackMove {
+                        x: warship_support_pos.0,
+                        y: warship_support_pos.1,
+                    };
+                }
             }
         }
     }
@@ -1391,7 +1565,7 @@ pub fn command_team_military_with_state(
                     &ready_pairs,
                     start_center,
                     target,
-                    FormationType::Wedge,
+                    form,
                 );
 
                 for (uid, tx, ty, off_x, off_y) in form_pos {
@@ -1451,13 +1625,28 @@ pub fn command_team_military_with_state(
         }
     }
 
-    // Điều phối các công trình di động của team AI: giữ lại nếu đang chờ hồi giáp / tạo đợt lính
+    // Điều phối các công trình di động của team AI:
+    // - LaserArtillery tiến công theo cánh quân tới mục tiêu
+    // - Warship chỉ lên một phần tới vị trí hỗ trợ trung tuyến để tạo lính gần chiến trường mà không lao sâu vào căn cứ địch
     let movable_target = match cmd {
         MilitaryCommand::DefendBase => base_pos,
         MilitaryCommand::Regroup => default_rally,
         MilitaryCommand::SupportAlly(t) | MilitaryCommand::AttackSpecific(t) => t,
         _ => default_opp_base,
     };
+    let attack_axis_target = match cmd {
+        MilitaryCommand::SupportAlly(t) | MilitaryCommand::AttackSpecific(t) => t,
+        _ => default_opp_base,
+    };
+    let (warship_support_pos, _, _) = compute_spawner_support_pos(
+        base_pos,
+        start_center,
+        attack_axis_target,
+        is_regroup || is_defend_base,
+        360.0,
+        700.0,
+        0.65,
+    );
     let forward_rally = if is_regroup || is_defend_base {
         default_rally
     } else {
@@ -1466,35 +1655,42 @@ pub fn command_team_military_with_state(
 
     for b in engine.buildings.iter_mut() {
         if b.team == team && b.speed > 0.0 && b.build_progress >= 1.0 {
-            if b.building_type == BuildingType::Warship {
+            let is_warship = b.building_type == BuildingType::Warship;
+            if is_warship {
                 b.rally_x = forward_rally.0;
                 b.rally_y = forward_rally.1;
             }
             if !is_defend_base && ai_state.recovering_units.contains_key(&b.id) {
                 continue;
             }
+            let target_pos = if is_warship {
+                warship_support_pos
+            } else {
+                movable_target
+            };
             if !matches!(b.order, UnitOrder::AttackTarget { .. }) {
                 b.order = if is_regroup {
                     UnitOrder::MoveTo {
-                        x: movable_target.0,
-                        y: movable_target.1,
+                        x: target_pos.0,
+                        y: target_pos.1,
                     }
                 } else {
                     UnitOrder::AttackMove {
-                        x: movable_target.0,
-                        y: movable_target.1,
+                        x: target_pos.0,
+                        y: target_pos.1,
                     }
                 };
             }
         }
     }
 
-    enforce_team_recovery_holds(
+    enforce_team_recovery_holds_with_target(
         engine,
         team,
         ai_state,
         is_defend_base,
         is_regroup,
         Some(start_center),
+        Some(attack_axis_target),
     );
 }
