@@ -212,26 +212,6 @@ pub fn render_buildings(engine: &GameEngine) {
                 ctx.fill_rect(bx, by - 15.0, bw * shield_pct, 3.5);
             }
         }
-
-        // Vòng tròn điểm tập kết (Rally Point)
-        if is_selected && b.team == Team::Player {
-            ctx.set_stroke_style_str("#22c55e");
-            ctx.set_line_width(1.0);
-            ctx.begin_path();
-            ctx.move_to(draw_x as f64, draw_y as f64);
-            ctx.line_to(b.rally_x as f64, b.rally_y as f64);
-            ctx.stroke();
-
-            ctx.begin_path();
-            let _ = ctx.arc(
-                b.rally_x as f64,
-                b.rally_y as f64,
-                6.0,
-                0.0,
-                std::f64::consts::PI * 2.0,
-            );
-            ctx.stroke();
-        }
     }
 }
 

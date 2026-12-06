@@ -190,6 +190,48 @@ impl SpriteBatch {
         );
     }
 
+    /// Vẽ đoạn thẳng nét đứt động hướng từ `p1` tới `p2`
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_dashed_line(
+        &mut self,
+        p1: [f32; 2],
+        p2: [f32; 2],
+        dash_len: f32,
+        gap_len: f32,
+        phase_offset: f32,
+        thickness: f32,
+        color: [f32; 4],
+        white_uv: [f32; 2],
+    ) {
+        let dx = p2[0] - p1[0];
+        let dy = p2[1] - p1[1];
+        let length = (dx * dx + dy * dy).sqrt();
+        if length <= 0.5 {
+            return;
+        }
+        let ux = dx / length;
+        let uy = dy / length;
+        let period = (dash_len + gap_len).max(1.0);
+        let shift = phase_offset.rem_euclid(period);
+        let mut t = shift - period;
+        let mut count = 0usize;
+        while t < length && count < 320 {
+            let start = t.max(0.0);
+            let end = (t + dash_len).min(length);
+            if end > start + 0.5 {
+                self.push_line(
+                    [p1[0] + ux * start, p1[1] + uy * start],
+                    [p1[0] + ux * end, p1[1] + uy * end],
+                    thickness,
+                    color,
+                    white_uv,
+                );
+            }
+            t += period;
+            count += 1;
+        }
+    }
+
     /// Vẽ khung chữ nhật rỗng (stroke rect)
     pub fn push_stroke_rect(
         &mut self,

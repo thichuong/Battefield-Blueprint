@@ -1,7 +1,17 @@
-use crate::components::{BuildingType, ProjectileVisual, Team};
+use crate::components::{BuildingType, ClickIndicatorKind, ProjectileVisual, Team};
 use crate::renderer::buildings::draw_building_graphic;
 use crate::GameEngine;
 use web_sys::CanvasRenderingContext2d;
+
+thread_local! {
+    static RALLY_DASH_ARRAY: js_sys::Array = {
+        let arr = js_sys::Array::new();
+        arr.push(&wasm_bindgen::JsValue::from_f64(14.0));
+        arr.push(&wasm_bindgen::JsValue::from_f64(10.0));
+        arr
+    };
+    static EMPTY_DASH_ARRAY: js_sys::Array = js_sys::Array::new();
+}
 
 pub fn render_magic_circles(engine: &GameEngine) {
     let ctx = match engine.context.as_ref() {
@@ -609,6 +619,226 @@ pub fn render_shockwaves(engine: &GameEngine) {
         ctx.begin_path();
         let _ = ctx.arc(sw.x as f64, sw.y as f64, radius, 0.0, std::f64::consts::PI * 2.0);
         ctx.stroke();
+        ctx.restore();
+    }
+}
+
+pub fn render_tactical_overlays(engine: &GameEngine) {
+    let ctx = match engine.context.as_ref() {
+        Some(c) => c,
+        None => return,
+    };
+    let alpha = engine.render_alpha;
+
+    // 1. Đường điểm tập kết (Rally Point) cho công trình tạo lính đang chọn
+    for b in &engine.buildings {
+        if b.team != Team::Player || !b.building_type.is_unit_producer() {
+            continue;
+        }
+        let is_selected = engine.selected_building_id == Some(b.id)
+            || engine.selected_movable_building_ids.contains(&b.id);
+        if !is_selected {
+            continue;
+        }
+        let draw_bx = b.prev_x + (b.x - b.prev_x) * alpha;
+        let draw_by = b.prev_y + (b.y - b.prev_y) * alpha;
+        let rx = b.rally_x;
+        let ry = b.rally_y;
+        let dist_sq = (rx - draw_bx).powi(2) + (ry - draw_by).powi(2);
+        if b.building_type == BuildingType::Warship && dist_sq <= 16.0 * 16.0 {
+            continue;
+        }
+        let min_x = draw_bx.min(rx);
+        let min_y = draw_by.min(ry);
+        let seg_w = (draw_bx - rx).abs().max(1.0);
+        let seg_h = (draw_by - ry).abs().max(1.0);
+        if !engine.camera.is_rect_visible(min_x, min_y, seg_w, seg_h, 60.0) {
+            continue;
+        }
+
+        let is_warship = b.building_type == BuildingType::Warship;
+        let glow_color = if is_warship {
+            "rgba(45, 212, 191, 0.28)"
+        } else {
+            "rgba(34, 197, 94, 0.28)"
+        };
+        let dash_color = if is_warship { "#2dd4bf" } else { "#22c55e" };
+
+        ctx.save();
+        ctx.set_stroke_style_str(glow_color);
+        ctx.set_line_width(1.5);
+        ctx.begin_path();
+        ctx.move_to(draw_bx as f64, draw_by as f64);
+        ctx.line_to(rx as f64, ry as f64);
+        ctx.stroke();
+
+        RALLY_DASH_ARRAY.with(|arr| {
+            let _ = ctx.set_line_dash(arr);
+        });
+        ctx.set_line_dash_offset(-(engine.game_time * 48.0) as f64);
+        ctx.set_stroke_style_str(dash_color);
+        ctx.set_line_width(2.4);
+        ctx.begin_path();
+        ctx.move_to(draw_bx as f64, draw_by as f64);
+        ctx.line_to(rx as f64, ry as f64);
+        ctx.stroke();
+        EMPTY_DASH_ARRAY.with(|arr| {
+            let _ = ctx.set_line_dash(arr);
+        });
+        ctx.set_line_dash_offset(0.0);
+
+        // Mốc Rally Beacon
+        let pulse = 0.85 + 0.15 * ((engine.game_time * 5.0).sin() as f64);
+        let ring_r = 12.0 + 2.5 * ((engine.game_time * 5.0).sin() as f64);
+        ctx.set_global_alpha(0.85 * pulse);
+        ctx.set_stroke_style_str(dash_color);
+        ctx.set_line_width(1.6);
+        ctx.begin_path();
+        let _ = ctx.arc(rx as f64, ry as f64, ring_r, 0.0, std::f64::consts::PI * 2.0);
+        ctx.stroke();
+
+        ctx.set_global_alpha(0.95);
+        let d_rad = 6.5;
+        ctx.set_stroke_style_str("#bbf7d0");
+        ctx.begin_path();
+        ctx.move_to(rx as f64, ry as f64 - d_rad);
+        ctx.line_to(rx as f64 + d_rad, ry as f64);
+        ctx.line_to(rx as f64, ry as f64 + d_rad);
+        ctx.line_to(rx as f64 - d_rad, ry as f64);
+        ctx.close_path();
+        ctx.stroke();
+
+        ctx.set_stroke_style_str(dash_color);
+        ctx.set_line_width(1.8);
+        ctx.begin_path();
+        ctx.move_to(rx as f64, ry as f64);
+        ctx.line_to(rx as f64, ry as f64 - 18.0);
+        ctx.stroke();
+        ctx.set_fill_style_str(dash_color);
+        ctx.fill_rect(rx as f64, ry as f64 - 18.0, 9.0, 5.5);
+        ctx.restore();
+    }
+
+    // 2. Hiệu ứng phản hồi click chuột phải theo từng loại lệnh
+    for ci in &engine.click_indicators {
+        if !engine.camera.is_point_visible(ci.x, ci.y, 45.0) {
+            continue;
+        }
+        let progress = (1.0 - ci.lifetime / ci.max_lifetime.max(0.01)).clamp(0.0, 1.0) as f64;
+        let alpha_fade = (1.0 - progress).powf(0.75);
+        let cx = ci.x as f64;
+        let cy = ci.y as f64;
+
+        ctx.save();
+        ctx.set_global_alpha(alpha_fade);
+        match ci.kind {
+            ClickIndicatorKind::Move => {
+                ctx.set_stroke_style_str("#00e5ff");
+                ctx.set_line_width(2.0);
+                let r = 24.0 * (1.0 - 0.65 * progress);
+                ctx.begin_path();
+                let _ = ctx.arc(cx, cy, r, 0.0, std::f64::consts::PI * 2.0);
+                ctx.stroke();
+                let arrow_d = 19.0 * (1.0 - 0.55 * progress);
+                for i in 0..4 {
+                    let a = std::f64::consts::FRAC_PI_4 + (i as f64) * std::f64::consts::FRAC_PI_2;
+                    let tx = cx + a.cos() * (arrow_d - 5.0);
+                    let ty = cy + a.sin() * (arrow_d - 5.0);
+                    ctx.begin_path();
+                    ctx.move_to(cx + (a - 0.25).cos() * arrow_d, cy + (a - 0.25).sin() * arrow_d);
+                    ctx.line_to(tx, ty);
+                    ctx.line_to(cx + (a + 0.25).cos() * arrow_d, cy + (a + 0.25).sin() * arrow_d);
+                    ctx.stroke();
+                }
+            }
+            ClickIndicatorKind::Attack => {
+                ctx.set_stroke_style_str("#f43f5e");
+                ctx.set_line_width(2.2);
+                let outer_r = 25.0 * (1.0 - 0.58 * progress);
+                let inner_r = 9.0 * (1.0 - 0.30 * progress);
+                ctx.begin_path();
+                let _ = ctx.arc(cx, cy, outer_r, 0.0, std::f64::consts::PI * 2.0);
+                ctx.stroke();
+                ctx.set_stroke_style_str("#fda4af");
+                ctx.set_line_width(1.5);
+                ctx.begin_path();
+                let _ = ctx.arc(cx, cy, inner_r, 0.0, std::f64::consts::PI * 2.0);
+                ctx.stroke();
+                ctx.set_stroke_style_str("#f43f5e");
+                ctx.set_line_width(2.2);
+                let tick_out = 18.0 * (1.0 - 0.40 * progress);
+                let tick_in = 6.0;
+                for i in 0..4 {
+                    let a = (i as f64) * std::f64::consts::FRAC_PI_2;
+                    ctx.begin_path();
+                    ctx.move_to(cx + a.cos() * tick_in, cy + a.sin() * tick_in);
+                    ctx.line_to(cx + a.cos() * tick_out, cy + a.sin() * tick_out);
+                    ctx.stroke();
+                }
+            }
+            ClickIndicatorKind::Harvest => {
+                let d_r = 22.0 * (1.0 - 0.45 * progress);
+                let rot = progress * 1.1;
+                ctx.set_stroke_style_str("#facc15");
+                ctx.set_line_width(2.2);
+                ctx.begin_path();
+                for i in 0..4 {
+                    let a = rot + (i as f64) * std::f64::consts::FRAC_PI_2;
+                    let px = cx + a.cos() * d_r;
+                    let py = cy + a.sin() * d_r;
+                    if i == 0 {
+                        ctx.move_to(px, py);
+                    } else {
+                        ctx.line_to(px, py);
+                    }
+                }
+                ctx.close_path();
+                ctx.stroke();
+                ctx.set_stroke_style_str("#00e5ff");
+                ctx.set_line_width(1.6);
+                let exp_r = 6.0 + 15.0 * progress;
+                ctx.begin_path();
+                let _ = ctx.arc(cx, cy, exp_r, 0.0, std::f64::consts::PI * 2.0);
+                ctx.stroke();
+            }
+            ClickIndicatorKind::Build => {
+                let half = 20.0 * (1.0 - 0.50 * progress);
+                let arm = 7.0;
+                ctx.set_stroke_style_str("#f59e0b");
+                ctx.set_line_width(2.2);
+                for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                    let x0 = cx + sx * half;
+                    let y0 = cy + sy * half;
+                    ctx.begin_path();
+                    ctx.move_to(x0 - sx * arm, y0);
+                    ctx.line_to(x0, y0);
+                    ctx.line_to(x0, y0 - sy * arm);
+                    ctx.stroke();
+                }
+                ctx.begin_path();
+                ctx.move_to(cx - 6.0, cy);
+                ctx.line_to(cx + 6.0, cy);
+                ctx.move_to(cx, cy - 6.0);
+                ctx.line_to(cx, cy + 6.0);
+                ctx.stroke();
+            }
+            ClickIndicatorKind::Rally => {
+                ctx.set_stroke_style_str("#22c55e");
+                ctx.set_line_width(2.0);
+                let exp_r = 8.0 + 20.0 * progress;
+                ctx.begin_path();
+                let _ = ctx.arc(cx, cy, exp_r, 0.0, std::f64::consts::PI * 2.0);
+                ctx.stroke();
+                let d_r = 15.0 * (1.0 - 0.45 * progress);
+                ctx.begin_path();
+                ctx.move_to(cx, cy - d_r);
+                ctx.line_to(cx + d_r, cy);
+                ctx.line_to(cx, cy + d_r);
+                ctx.line_to(cx - d_r, cy);
+                ctx.close_path();
+                ctx.stroke();
+            }
+        }
         ctx.restore();
     }
 }

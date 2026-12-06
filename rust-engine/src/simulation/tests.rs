@@ -2770,3 +2770,193 @@ fn test_reset_autoplay_defaults_command_restores_default_config() {
         }]
     );
 }
+
+#[test]
+fn test_warship_spawned_units_follow_warship_pos_or_destination() {
+    use crate::resources::SpecializationPath;
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    unlock_all_19_techs(&mut engine.player_tech);
+    assert!(process_choose_specialization(
+        &mut engine.player_tech,
+        SpecializationPath::Science
+    ));
+    engine.player_eco.supply = 0;
+    engine.player_eco.max_supply = 60;
+
+    // 1. Warship đứng yên (Idle) -> lính mới sinh đi về vị trí Warship (600, 600)
+    let mut ws = engine.config.create_building(
+        10,
+        Team::Player,
+        BuildingType::Warship,
+        600.0,
+        600.0,
+        true,
+    );
+    ws.rally_x = 120.0;
+    ws.rally_y = 120.0;
+    ws.order = UnitOrder::Idle;
+    ws.spawn_timer = engine.config.specialization.warship_spawn_interval - 0.02;
+    engine.buildings.push(ws);
+
+    update_buildings(&mut engine, 0.05);
+    assert!(!engine.units.is_empty());
+    assert!((engine.buildings[0].rally_x - 600.0).abs() < 1.0);
+    assert!((engine.buildings[0].rally_y - 600.0).abs() < 1.0);
+    for u in &engine.units {
+        assert_eq!(u.order, UnitOrder::MoveTo { x: 600.0, y: 600.0 });
+    }
+
+    // 2. Warship đang di chuyển (MoveTo) -> lính mới sinh đi về vị trí Warship cần đến (1200, 950)
+    engine.units.clear();
+    engine.player_eco.supply = 0;
+    engine.buildings[0].order = UnitOrder::MoveTo { x: 1200.0, y: 950.0 };
+    engine.buildings[0].spawn_timer = engine.config.specialization.warship_spawn_interval - 0.02;
+    update_buildings(&mut engine, 0.05);
+    assert!(!engine.units.is_empty());
+    assert!((engine.buildings[0].rally_x - 1200.0).abs() < 1.0);
+    assert!((engine.buildings[0].rally_y - 950.0).abs() < 1.0);
+    for u in &engine.units {
+        assert_eq!(u.order, UnitOrder::MoveTo { x: 1200.0, y: 950.0 });
+    }
+
+    // 3. Warship AttackTarget ngoài tầm bắn -> lính hướng tới mục tiêu; trong tầm -> hướng tới Warship
+    engine.units.clear();
+    engine.player_eco.supply = 0;
+    let enemy_b = engine.config.create_building(
+        99,
+        Team::Enemy,
+        BuildingType::TurretTower,
+        2200.0,
+        950.0,
+        true,
+    );
+    engine.buildings.push(enemy_b);
+    engine.buildings[0].order = UnitOrder::AttackTarget {
+        target_id: 99,
+        is_building: true,
+    };
+    engine.buildings[0].spawn_timer = engine.config.specialization.warship_spawn_interval - 0.02;
+    update_buildings(&mut engine, 0.05);
+    assert!(!engine.units.is_empty());
+    assert!((engine.buildings[0].rally_x - 2200.0).abs() < 1.0);
+    assert!((engine.buildings[0].rally_y - 950.0).abs() < 1.0);
+    for u in &engine.units {
+        assert_eq!(u.order, UnitOrder::MoveTo { x: 2200.0, y: 950.0 });
+    }
+}
+
+#[test]
+fn test_right_click_sets_rally_only_for_producers_and_emits_click_indicators() {
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    engine.minerals.clear();
+    engine.click_indicators.clear();
+
+    let barracks = engine.config.create_building(
+        1,
+        Team::Player,
+        BuildingType::Barracks,
+        400.0,
+        400.0,
+        true,
+    );
+    let turret = engine.config.create_building(
+        2,
+        Team::Player,
+        BuildingType::TurretTower,
+        550.0,
+        400.0,
+        true,
+    );
+    let enemy_cc = engine.config.create_building(
+        3,
+        Team::Enemy,
+        BuildingType::CommandCenter,
+        1400.0,
+        1400.0,
+        true,
+    );
+    let unfinished = engine.config.create_building(
+        4,
+        Team::Player,
+        BuildingType::SupplyDepot,
+        650.0,
+        400.0,
+        false,
+    );
+    engine.buildings.extend([barracks, turret, enemy_cc, unfinished]);
+    engine.minerals.push(MineralNode {
+        id: 50,
+        x: 750.0,
+        y: 450.0,
+        amount: 1000.0,
+    });
+
+    // 1. Chọn Barracks -> chuột phải đặt Rally Point + tạo hiệu ứng Rally
+    engine.selected_building_id = Some(1);
+    crate::simulation::input::issue_right_click_order(&mut engine, 900.0, 850.0);
+    assert!((engine.buildings[0].rally_x - 900.0).abs() < 0.01);
+    assert!((engine.buildings[0].rally_y - 850.0).abs() < 0.01);
+    assert_eq!(
+        engine.click_indicators.last().map(|c| c.kind),
+        Some(ClickIndicatorKind::Rally)
+    );
+
+    // 2. Chọn TurretTower (không tạo lính) -> chuột phải không đổi rally và không phát hiệu ứng Rally
+    let prev_len = engine.click_indicators.len();
+    let old_turret_rally = (engine.buildings[1].rally_x, engine.buildings[1].rally_y);
+    engine.selected_building_id = Some(2);
+    crate::simulation::input::issue_right_click_order(&mut engine, 950.0, 900.0);
+    assert_eq!(
+        (engine.buildings[1].rally_x, engine.buildings[1].rally_y),
+        old_turret_rally
+    );
+    assert_eq!(engine.click_indicators.len(), prev_len);
+
+    // 3. Chọn lính chiến đấu -> click vào gần mỏ khoáng vẫn di chuyển (Move), click nhà địch -> Attack
+    let rifleman = engine
+        .config
+        .create_unit(10, Team::Player, UnitType::Rifleman, 300.0, 300.0);
+    let eng = engine
+        .config
+        .create_unit(11, Team::Player, UnitType::Engineer, 320.0, 300.0);
+    engine.units.extend([rifleman, eng]);
+
+    engine.selected_building_id = None;
+    engine.selected_unit_ids = vec![10];
+    crate::simulation::input::issue_right_click_order(&mut engine, 750.0, 450.0);
+    assert_eq!(
+        engine.click_indicators.last().map(|c| c.kind),
+        Some(ClickIndicatorKind::Move)
+    );
+    assert!(matches!(engine.units[0].order, UnitOrder::MoveTo { .. }));
+
+    crate::simulation::input::issue_right_click_order(&mut engine, 1400.0, 1400.0);
+    assert_eq!(
+        engine.click_indicators.last().map(|c| c.kind),
+        Some(ClickIndicatorKind::Attack)
+    );
+    assert_eq!(
+        engine.units[0].order,
+        UnitOrder::AttackTarget {
+            target_id: 3,
+            is_building: true
+        }
+    );
+
+    // 4. Chọn Kỹ sư -> click mỏ khoáng -> Harvest, click nhà đang xây -> Build
+    engine.selected_unit_ids = vec![11];
+    crate::simulation::input::issue_right_click_order(&mut engine, 750.0, 450.0);
+    assert_eq!(
+        engine.click_indicators.last().map(|c| c.kind),
+        Some(ClickIndicatorKind::Harvest)
+    );
+    crate::simulation::input::issue_right_click_order(&mut engine, 650.0, 400.0);
+    assert_eq!(
+        engine.click_indicators.last().map(|c| c.kind),
+        Some(ClickIndicatorKind::Build)
+    );
+}

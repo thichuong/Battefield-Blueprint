@@ -1645,6 +1645,9 @@ function __wbg_get_imports() {
         __wbg_set_lineCap_2b3a8b4e4499222b: function(arg0, arg1, arg2) {
             arg0.lineCap = getStringFromWasm0(arg1, arg2);
         },
+        __wbg_set_lineDashOffset_83dd2299d3b3d21e: function(arg0, arg1) {
+            arg0.lineDashOffset = arg1;
+        },
         __wbg_set_lineJoin_f7a0158da26951b7: function(arg0, arg1, arg2) {
             arg0.lineJoin = getStringFromWasm0(arg1, arg2);
         },

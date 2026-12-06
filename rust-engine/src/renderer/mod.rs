@@ -254,6 +254,9 @@ pub fn render(engine: &mut GameEngine) {
     // 11. Vẽ Sương mù chiến tranh (Fog of War)
     render_fog_of_war(engine);
 
+    // 11.5. Vẽ đường Rally Point & hiệu ứng click chuột phải xuyên qua Fog of War
+    render_tactical_overlays(engine);
+
     ctx.restore();
 
     // ==========================================

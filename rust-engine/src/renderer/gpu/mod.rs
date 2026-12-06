@@ -7,7 +7,9 @@ use bytemuck::{Pod, Zeroable};
 use web_sys::HtmlCanvasElement;
 use wgpu::util::DeviceExt;
 
-use crate::components::{BuildingType, HarvestPhase, Team, UnitAnimState, UnitOrder, UnitType};
+use crate::components::{
+    BuildingType, ClickIndicatorKind, HarvestPhase, Team, UnitAnimState, UnitOrder, UnitType,
+};
 use crate::renderer::gpu_cache::{get_color_index, GpuCacheManager};
 use crate::GameEngine;
 
@@ -40,6 +42,7 @@ pub struct WgpuRenderer {
     pub state: WgpuState,
     pub atlas: TextureAtlas,
     pub sprite_batch: SpriteBatch,
+    pub overlay_batch: SpriteBatch,
     pub fog_pass: FogPass,
 
     pub camera_buffer: wgpu::Buffer,
@@ -60,8 +63,9 @@ impl WgpuRenderer {
         let atlas = TextureAtlas::new(&state.device, &state.queue, cache)
             .ok_or_else(|| "Failed to create WebGPU Texture Atlas".to_string())?;
 
-        // 2. Tạo SpriteBatch
+        // 2. Tạo SpriteBatch (thực thể & lớp overlay chiến thuật trên Fog of War)
         let sprite_batch = SpriteBatch::new(&state.device);
+        let overlay_batch = SpriteBatch::new(&state.device);
 
         // 3. Camera Uniform Buffer & Bind Groups
         let initial_camera = CameraUniform {
@@ -317,6 +321,7 @@ impl WgpuRenderer {
             state,
             atlas,
             sprite_batch,
+            overlay_batch,
             fog_pass,
             camera_buffer,
             camera_bind_group_layout,
@@ -372,6 +377,7 @@ impl WgpuRenderer {
 
         // 3. Gom toàn bộ thực thể game vào SpriteBatch (Instanced Buffer)
         self.sprite_batch.clear();
+        self.overlay_batch.clear();
         let white_uv = self.atlas.white_pixel_uv;
         let alpha = engine.render_alpha;
 
@@ -1577,8 +1583,219 @@ impl WgpuRenderer {
             }
         }
 
+        // 3.9. Lớp Overlay Chiến Thuật trên Fog of War (Rally Point & Hiệu ứng Click Chuột Phải)
+        for b in &engine.buildings {
+            if b.team != Team::Player || !b.building_type.is_unit_producer() {
+                continue;
+            }
+            let is_selected = engine.selected_building_id == Some(b.id)
+                || engine.selected_movable_building_ids.contains(&b.id);
+            if !is_selected {
+                continue;
+            }
+            let draw_bx = b.prev_x + (b.x - b.prev_x) * alpha;
+            let draw_by = b.prev_y + (b.y - b.prev_y) * alpha;
+            let rx = b.rally_x;
+            let ry = b.rally_y;
+            let dist_sq = (rx - draw_bx).powi(2) + (ry - draw_by).powi(2);
+            if b.building_type == BuildingType::Warship && dist_sq <= 16.0 * 16.0 {
+                continue;
+            }
+            let min_x = draw_bx.min(rx);
+            let min_y = draw_by.min(ry);
+            let seg_w = (draw_bx - rx).abs().max(1.0);
+            let seg_h = (draw_by - ry).abs().max(1.0);
+            if !engine.camera.is_rect_visible(min_x, min_y, seg_w, seg_h, 60.0) {
+                continue;
+            }
+
+            let is_warship = b.building_type == BuildingType::Warship;
+            let glow_col = if is_warship {
+                [0.08, 0.85, 0.72, 0.28]
+            } else {
+                [0.13, 0.82, 0.45, 0.28]
+            };
+            let dash_col = if is_warship {
+                [0.18, 0.94, 0.82, 0.92]
+            } else {
+                [0.20, 0.92, 0.48, 0.92]
+            };
+
+            self.overlay_batch
+                .push_line([draw_bx, draw_by], [rx, ry], 1.2, glow_col, white_uv);
+            self.overlay_batch.push_dashed_line(
+                [draw_bx, draw_by],
+                [rx, ry],
+                14.0,
+                10.0,
+                engine.game_time * 48.0,
+                2.4,
+                dash_col,
+                white_uv,
+            );
+
+            // Mốc điểm tập kết (Rally Beacon) tại (rx, ry)
+            let pulse = 0.85 + 0.15 * (engine.game_time * 5.0).sin();
+            let ring_r = 12.0 + 2.5 * (engine.game_time * 5.0).sin();
+            self.overlay_batch.push_circle_stroke(
+                [rx, ry],
+                ring_r,
+                ring_r,
+                1.6,
+                [dash_col[0], dash_col[1], dash_col[2], 0.85 * pulse],
+                20,
+                white_uv,
+            );
+            let d_rad = 6.5;
+            let pts = [
+                [rx, ry - d_rad],
+                [rx + d_rad, ry],
+                [rx, ry + d_rad],
+                [rx - d_rad, ry],
+            ];
+            for i in 0..4 {
+                self.overlay_batch.push_line(
+                    pts[i],
+                    pts[(i + 1) % 4],
+                    1.6,
+                    [0.75, 1.0, 0.85, 0.95],
+                    white_uv,
+                );
+            }
+            // Cột cờ hiệu nhỏ phía trên mốc Rally
+            self.overlay_batch
+                .push_line([rx, ry], [rx, ry - 18.0], 1.8, dash_col, white_uv);
+            self.overlay_batch
+                .push_rect([rx + 4.5, ry - 15.0], [9.0, 5.5], dash_col, white_uv);
+        }
+
+        for ci in &engine.click_indicators {
+            if !engine.camera.is_point_visible(ci.x, ci.y, 45.0) {
+                continue;
+            }
+            let progress = (1.0 - ci.lifetime / ci.max_lifetime.max(0.01)).clamp(0.0, 1.0);
+            let alpha_fade = (1.0 - progress).powf(0.75);
+            let cx = ci.x;
+            let cy = ci.y;
+
+            match ci.kind {
+                ClickIndicatorKind::Move => {
+                    let col = [0.0, 0.90, 1.0, alpha_fade];
+                    let r = 24.0 * (1.0 - 0.65 * progress);
+                    self.overlay_batch
+                        .push_circle_stroke([cx, cy], r, r, 2.0, col, 20, white_uv);
+                    let arrow_d = 19.0 * (1.0 - 0.55 * progress);
+                    for i in 0..4 {
+                        let a = std::f32::consts::FRAC_PI_4
+                            + (i as f32) * std::f32::consts::FRAC_PI_2;
+                        let tip = [cx + a.cos() * (arrow_d - 5.0), cy + a.sin() * (arrow_d - 5.0)];
+                        let p_a = [
+                            cx + (a - 0.25).cos() * arrow_d,
+                            cy + (a - 0.25).sin() * arrow_d,
+                        ];
+                        let p_b = [
+                            cx + (a + 0.25).cos() * arrow_d,
+                            cy + (a + 0.25).sin() * arrow_d,
+                        ];
+                        self.overlay_batch.push_line(p_a, tip, 1.8, col, white_uv);
+                        self.overlay_batch.push_line(p_b, tip, 1.8, col, white_uv);
+                    }
+                }
+                ClickIndicatorKind::Attack => {
+                    let col = [0.96, 0.25, 0.37, alpha_fade];
+                    let outer_r = 25.0 * (1.0 - 0.58 * progress);
+                    let inner_r = 9.0 * (1.0 - 0.30 * progress);
+                    self.overlay_batch
+                        .push_circle_stroke([cx, cy], outer_r, outer_r, 2.2, col, 20, white_uv);
+                    self.overlay_batch.push_circle_stroke(
+                        [cx, cy],
+                        inner_r,
+                        inner_r,
+                        1.5,
+                        [1.0, 0.6, 0.65, alpha_fade],
+                        16,
+                        white_uv,
+                    );
+                    let tick_out = 18.0 * (1.0 - 0.40 * progress);
+                    let tick_in = 6.0;
+                    for i in 0..4 {
+                        let a = (i as f32) * std::f32::consts::FRAC_PI_2;
+                        self.overlay_batch.push_line(
+                            [cx + a.cos() * tick_in, cy + a.sin() * tick_in],
+                            [cx + a.cos() * tick_out, cy + a.sin() * tick_out],
+                            2.2,
+                            col,
+                            white_uv,
+                        );
+                    }
+                }
+                ClickIndicatorKind::Harvest => {
+                    let gold = [0.98, 0.80, 0.08, alpha_fade];
+                    let cyan = [0.0, 0.90, 1.0, alpha_fade * 0.9];
+                    let d_r = 22.0 * (1.0 - 0.45 * progress);
+                    let rot = progress * 1.1;
+                    let pts: [[f32; 2]; 4] = std::array::from_fn(|i| {
+                        let a = rot + (i as f32) * std::f32::consts::FRAC_PI_2;
+                        [cx + a.cos() * d_r, cy + a.sin() * d_r]
+                    });
+                    for i in 0..4 {
+                        self.overlay_batch
+                            .push_line(pts[i], pts[(i + 1) % 4], 2.2, gold, white_uv);
+                    }
+                    let exp_r = 6.0 + 15.0 * progress;
+                    self.overlay_batch
+                        .push_circle_stroke([cx, cy], exp_r, exp_r, 1.6, cyan, 18, white_uv);
+                }
+                ClickIndicatorKind::Build => {
+                    let amber = [0.96, 0.62, 0.04, alpha_fade];
+                    let half = 20.0 * (1.0 - 0.50 * progress);
+                    let arm = 7.0;
+                    for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                        let corner = [cx + sx * half, cy + sy * half];
+                        self.overlay_batch.push_line(
+                            corner,
+                            [corner[0] - sx * arm, corner[1]],
+                            2.2,
+                            amber,
+                            white_uv,
+                        );
+                        self.overlay_batch.push_line(
+                            corner,
+                            [corner[0], corner[1] - sy * arm],
+                            2.2,
+                            amber,
+                            white_uv,
+                        );
+                    }
+                    self.overlay_batch
+                        .push_line([cx - 6.0, cy], [cx + 6.0, cy], 1.8, amber, white_uv);
+                    self.overlay_batch
+                        .push_line([cx, cy - 6.0], [cx, cy + 6.0], 1.8, amber, white_uv);
+                }
+                ClickIndicatorKind::Rally => {
+                    let green = [0.20, 0.92, 0.48, alpha_fade];
+                    let exp_r = 8.0 + 20.0 * progress;
+                    self.overlay_batch
+                        .push_circle_stroke([cx, cy], exp_r, exp_r, 2.0, green, 20, white_uv);
+                    let d_r = 15.0 * (1.0 - 0.45 * progress);
+                    let pts = [
+                        [cx, cy - d_r],
+                        [cx + d_r, cy],
+                        [cx, cy + d_r],
+                        [cx - d_r, cy],
+                    ];
+                    for i in 0..4 {
+                        self.overlay_batch
+                            .push_line(pts[i], pts[(i + 1) % 4], 1.8, green, white_uv);
+                    }
+                }
+            }
+        }
+
         // 4. Chuẩn bị Instance Buffer lên GPU
         self.sprite_batch
+            .prepare(&self.state.device, &self.state.queue);
+        self.overlay_batch
             .prepare(&self.state.device, &self.state.queue);
 
         // 5. Render Pass
@@ -1630,6 +1847,13 @@ impl WgpuRenderer {
             render_pass.set_bind_group(0, &self.camera_only_bind_group, &[]);
             render_pass.set_bind_group(1, &self.fog_pass.bind_group, &[]);
             render_pass.draw(0..6, 0..1);
+
+            // 5.4. Render Tactical Overlays trên Fog of War (Rally Lines & Click Indicators)
+            if !self.overlay_batch.instances.is_empty() {
+                render_pass.set_pipeline(&self.sprite_pipeline);
+                render_pass.set_bind_group(0, &self.camera_atlas_bind_group, &[]);
+                self.overlay_batch.render(&mut render_pass);
+            }
         }
 
         self.state.queue.submit(Some(encoder.finish()));

@@ -480,12 +480,37 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
             None
         };
 
+        let warship_dest = if b_type == BuildingType::Warship {
+            Some(match next_order {
+                UnitOrder::MoveTo { x, y } | UnitOrder::AttackMove { x, y } => (x, y),
+                UnitOrder::AttackTarget { .. } => {
+                    if let Some((_, _, (tx, ty, target_r))) = movable_target_info {
+                        let dist = ((tx - b_x).powi(2) + (ty - b_y).powi(2)).sqrt();
+                        if (dist - target_r).max(0.0) > range {
+                            (tx, ty)
+                        } else {
+                            (b_x, b_y)
+                        }
+                    } else {
+                        (b_x, b_y)
+                    }
+                }
+                _ => (b_x, b_y),
+            })
+        } else {
+            None
+        };
+
         let b = &mut engine.buildings[b_idx];
         b.order = next_order;
         b.laser_target_id = next_laser_target;
         b.laser_stacks = next_laser_stacks;
         b.current_cooldown = next_cooldown;
         b.last_attack_pos = next_last_atk;
+        if let Some((wx, wy)) = warship_dest {
+            b.rally_x = wx;
+            b.rally_y = wy;
+        }
 
         if b.under_attack_timer > 0.0 {
             b.under_attack_timer = (b.under_attack_timer - dt).max(0.0);
@@ -558,13 +583,14 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                                             (b.x + ang.cos() * 48.0).clamp(60.0, MAP_WIDTH - 60.0);
                                         let sy = (b.y + 42.0 + ang.sin() * 20.0)
                                             .clamp(60.0, MAP_HEIGHT - 60.0);
+                                        let (rx, ry) = warship_dest.unwrap_or((b.rally_x, b.rally_y));
                                         new_spawned_units.push((
                                             b.team,
                                             ut,
                                             sx,
                                             sy,
-                                            b.rally_x,
-                                            b.rally_y,
+                                            rx,
+                                            ry,
                                         ));
                                         offset_idx += 1;
                                     }
@@ -802,6 +828,26 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                         }
                     }
                     _ => {}
+                }
+                if b_type == BuildingType::Warship {
+                    let (rx, ry) = match b.order {
+                        UnitOrder::MoveTo { x, y } | UnitOrder::AttackMove { x, y } => (x, y),
+                        UnitOrder::AttackTarget { .. } => {
+                            if let Some((_, _, (tx, ty, target_r))) = movable_target_info {
+                                let dist = ((tx - b.x).powi(2) + (ty - b.y).powi(2)).sqrt();
+                                if (dist - target_r).max(0.0) > range {
+                                    (tx, ty)
+                                } else {
+                                    (b.x, b.y)
+                                }
+                            } else {
+                                (b.x, b.y)
+                            }
+                        }
+                        _ => (b.x, b.y),
+                    };
+                    b.rally_x = rx;
+                    b.rally_y = ry;
                 }
             } else if range > 0.0 && base_damage > 0.0 && b.current_cooldown <= 0.0 {
                 // Công trình phòng thủ cố định (CommandCenter, TurretTower)

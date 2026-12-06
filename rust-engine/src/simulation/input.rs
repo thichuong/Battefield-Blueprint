@@ -94,16 +94,22 @@ pub fn handle_mouse_down(engine: &mut GameEngine, button: i32, cx: f32, cy: f32)
                         .find(|b| b.id == bid && b.team == Team::Player && b.speed > 0.0)
                     {
                         let off = ((i as f32) - (count as f32 - 1.0) * 0.5) * 65.0;
-                        b.order = UnitOrder::AttackMove {
-                            x: (wx + off).clamp(60.0, MAP_WIDTH - 60.0),
-                            y: wy.clamp(60.0, MAP_HEIGHT - 60.0),
-                        };
+                        let tx = (wx + off).clamp(60.0, MAP_WIDTH - 60.0);
+                        let ty = wy.clamp(60.0, MAP_HEIGHT - 60.0);
+                        b.order = UnitOrder::AttackMove { x: tx, y: ty };
+                        if b.building_type == BuildingType::Warship {
+                            b.rally_x = tx;
+                            b.rally_y = ty;
+                        }
                     }
                 }
             }
-            engine.outgoing_events.push(EngineToReactEvent::PlaySound {
-                sound: "attack_order".to_string(),
-            });
+            if !selected_pairs.is_empty() || !engine.selected_movable_building_ids.is_empty() {
+                push_click_indicator(engine, wx, wy, ClickIndicatorKind::Attack);
+                engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+                    sound: "attack_order".to_string(),
+                });
+            }
             return;
         }
 
@@ -442,19 +448,32 @@ pub fn select_at_point(engine: &mut GameEngine, wx: f32, wy: f32) {
     engine.selected_movable_building_ids.clear();
 }
 
+fn push_click_indicator(engine: &mut GameEngine, x: f32, y: f32, kind: ClickIndicatorKind) {
+    if engine.click_indicators.len() >= 32 {
+        engine.click_indicators.remove(0);
+    }
+    engine.click_indicators.push(ClickIndicator {
+        x: x.clamp(20.0, MAP_WIDTH - 20.0),
+        y: y.clamp(20.0, MAP_HEIGHT - 20.0),
+        kind,
+        lifetime: 0.50,
+        max_lifetime: 0.50,
+    });
+}
+
 pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
     if engine.selected_unit_ids.is_empty() {
         if !engine.selected_movable_building_ids.is_empty() {
             // Kiểm tra bấm chuột phải vào kẻ địch để tấn công
-            let enemy_unit_id = engine
+            let enemy_unit_info = engine
                 .units
                 .iter()
                 .find(|u| {
                     engine.are_hostile(Team::Player, u.team)
                         && ((u.x - wx).powi(2) + (u.y - wy).powi(2)).sqrt() <= 26.0
                 })
-                .map(|u| (u.id, false));
-            let enemy_b_id = if enemy_unit_id.is_none() {
+                .map(|u| (u.id, false, u.x, u.y));
+            let enemy_b_info = if enemy_unit_info.is_none() {
                 engine
                     .buildings
                     .iter()
@@ -463,22 +482,28 @@ pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
                             && (wx - b.x).abs() <= b.width * 0.5 + 12.0
                             && (wy - b.y).abs() <= b.height * 0.5 + 12.0
                     })
-                    .map(|b| (b.id, true))
+                    .map(|b| (b.id, true, b.x, b.y))
             } else {
                 None
             };
 
-            let target = enemy_unit_id.or(enemy_b_id);
+            let target = enemy_unit_info.or(enemy_b_info);
             let count = engine.selected_movable_building_ids.len();
+            let mut any_ordered = false;
             for (i, &bid) in engine.selected_movable_building_ids.iter().enumerate() {
                 if let Some(b) = engine.buildings.iter_mut().find(|b| {
                     b.id == bid && b.team == Team::Player && b.speed > 0.0 && b.build_progress >= 1.0
                 }) {
-                    if let Some((tid, is_b)) = target {
+                    any_ordered = true;
+                    if let Some((tid, is_b, ex, ey)) = target {
                         b.order = UnitOrder::AttackTarget {
                             target_id: tid,
                             is_building: is_b,
                         };
+                        if b.building_type == BuildingType::Warship {
+                            b.rally_x = ex;
+                            b.rally_y = ey;
+                        }
                     } else {
                         let off = ((i as f32) - (count as f32 - 1.0) * 0.5) * 65.0;
                         let tx = (wx + off).clamp(60.0, MAP_WIDTH - 60.0);
@@ -489,23 +514,36 @@ pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
                     }
                 }
             }
-            engine.outgoing_events.push(EngineToReactEvent::PlaySound {
-                sound: if target.is_some() {
-                    "attack_order".to_string()
-                } else {
-                    "order".to_string()
-                },
-            });
+            if any_ordered {
+                push_click_indicator(
+                    engine,
+                    wx,
+                    wy,
+                    if target.is_some() {
+                        ClickIndicatorKind::Attack
+                    } else {
+                        ClickIndicatorKind::Move
+                    },
+                );
+                engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+                    sound: if target.is_some() {
+                        "attack_order".to_string()
+                    } else {
+                        "order".to_string()
+                    },
+                });
+            }
             return;
         }
         if let Some(bid) = engine.selected_building_id {
-            if let Some(b) = engine
-                .buildings
-                .iter_mut()
-                .find(|b| b.id == bid && b.team == Team::Player)
-            {
-                b.rally_x = wx;
-                b.rally_y = wy;
+            if let Some(b) = engine.buildings.iter_mut().find(|b| {
+                b.id == bid && b.team == Team::Player && b.building_type.is_unit_producer()
+            }) {
+                let rx = wx.clamp(60.0, MAP_WIDTH - 60.0);
+                let ry = wy.clamp(60.0, MAP_HEIGHT - 60.0);
+                b.rally_x = rx;
+                b.rally_y = ry;
+                push_click_indicator(engine, rx, ry, ClickIndicatorKind::Rally);
                 engine.outgoing_events.push(EngineToReactEvent::PlaySound {
                     sound: "click".to_string(),
                 });
@@ -514,60 +552,81 @@ pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
         return;
     }
 
-    // 1. Kiểm tra bấm vào mỏ khoáng sản (dung sai 55px)
-    let clicked_mineral = engine
-        .minerals
-        .iter()
-        .find(|m| ((m.x - wx).powi(2) + (m.y - wy).powi(2)).sqrt() <= 55.0);
-
-    if let Some(m) = clicked_mineral {
-        let m_id = m.id;
-        for uid in &engine.selected_unit_ids {
-            if let Some(u) = engine
-                .units
-                .iter_mut()
-                .find(|u| u.id == *uid && u.team == Team::Player)
-            {
-                if u.unit_type == UnitType::Engineer {
-                    u.order = UnitOrder::Harvest {
-                        target_mineral_id: m_id,
-                        phase: HarvestPhase::MovingToNode,
-                    };
-                }
-            }
-        }
-        engine.outgoing_events.push(EngineToReactEvent::PlaySound {
-            sound: "order".to_string(),
-        });
-        return;
-    }
-
-    // 2. Kiểm tra bấm vào nhà đang xây dở của mình hoặc đồng minh để thợ mỏ đến xây
-    let unfinished_building = engine.buildings.iter().find(|b| {
-        engine.are_allies(Team::Player, b.team)
-            && b.build_progress < 1.0
-            && (wx - b.x).abs() <= b.width * 0.5 + 10.0
-            && (wy - b.y).abs() <= b.height * 0.5 + 10.0
+    let has_selected_engineer = engine.selected_unit_ids.iter().any(|uid| {
+        engine
+            .units
+            .iter()
+            .any(|u| u.id == *uid && u.team == Team::Player && u.unit_type == UnitType::Engineer)
     });
 
-    if let Some(b) = unfinished_building {
-        let bid = b.id;
-        for uid in &engine.selected_unit_ids {
-            if let Some(u) = engine
-                .units
-                .iter_mut()
-                .find(|u| u.id == *uid && u.team == Team::Player)
-            {
-                if u.unit_type == UnitType::Engineer {
-                    u.order = UnitOrder::Build {
-                        target_building_id: bid,
-                    };
+    // 1. Kiểm tra bấm vào mỏ khoáng sản (dung sai 55px) khi có Kỹ sư được chọn
+    if has_selected_engineer {
+        let clicked_mineral = engine
+            .minerals
+            .iter()
+            .find(|m| ((m.x - wx).powi(2) + (m.y - wy).powi(2)).sqrt() <= 55.0);
+
+        if let Some(m) = clicked_mineral {
+            let m_id = m.id;
+            for uid in &engine.selected_unit_ids {
+                if let Some(u) = engine
+                    .units
+                    .iter_mut()
+                    .find(|u| u.id == *uid && u.team == Team::Player)
+                {
+                    if u.unit_type == UnitType::Engineer {
+                        u.order = UnitOrder::Harvest {
+                            target_mineral_id: m_id,
+                            phase: HarvestPhase::MovingToNode,
+                        };
+                    }
                 }
             }
+            push_click_indicator(engine, wx, wy, ClickIndicatorKind::Harvest);
+            engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+                sound: "order".to_string(),
+            });
+            return;
         }
-        engine.outgoing_events.push(EngineToReactEvent::PlaySound {
-            sound: "order".to_string(),
+
+        // 2. Kiểm tra bấm vào nhà đang xây dở của mình hoặc đồng minh để thợ mỏ đến xây
+        let unfinished_building = engine.buildings.iter().find(|b| {
+            engine.are_allies(Team::Player, b.team)
+                && b.build_progress < 1.0
+                && (wx - b.x).abs() <= b.width * 0.5 + 10.0
+                && (wy - b.y).abs() <= b.height * 0.5 + 10.0
         });
+
+        if let Some(b) = unfinished_building {
+            let bid = b.id;
+            for uid in &engine.selected_unit_ids {
+                if let Some(u) = engine
+                    .units
+                    .iter_mut()
+                    .find(|u| u.id == *uid && u.team == Team::Player)
+                {
+                    if u.unit_type == UnitType::Engineer {
+                        u.order = UnitOrder::Build {
+                            target_building_id: bid,
+                        };
+                    }
+                }
+            }
+            push_click_indicator(engine, wx, wy, ClickIndicatorKind::Build);
+            engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+                sound: "order".to_string(),
+            });
+            return;
+        }
+    }
+
+    let has_player_unit = engine.selected_unit_ids.iter().any(|uid| {
+        engine
+            .units
+            .iter()
+            .any(|u| u.id == *uid && u.team == Team::Player)
+    });
+    if !has_player_unit {
         return;
     }
 
@@ -590,6 +649,7 @@ pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
                 };
             }
         }
+        push_click_indicator(engine, wx, wy, ClickIndicatorKind::Attack);
         engine.outgoing_events.push(EngineToReactEvent::PlaySound {
             sound: "attack_order".to_string(),
         });
@@ -616,6 +676,7 @@ pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
                 };
             }
         }
+        push_click_indicator(engine, wx, wy, ClickIndicatorKind::Attack);
         engine.outgoing_events.push(EngineToReactEvent::PlaySound {
             sound: "attack_order".to_string(),
         });
@@ -675,10 +736,11 @@ pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
                 };
             }
         }
+        push_click_indicator(engine, wx, wy, ClickIndicatorKind::Move);
+        engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+            sound: "order".to_string(),
+        });
     }
-    engine.outgoing_events.push(EngineToReactEvent::PlaySound {
-        sound: "order".to_string(),
-    });
 }
 
 pub fn try_place_building(engine: &mut GameEngine, b_type: BuildingType, wx: f32, wy: f32) -> bool {
@@ -715,8 +777,13 @@ pub fn try_place_building(engine: &mut GameEngine, b_type: BuildingType, wx: f32
             .create_building(bid, Team::Player, b_type, wx, wy, false);
         building.build_progress = 0.05;
         building.hp = 1.0;
-        building.rally_x = wx + 40.0;
-        building.rally_y = wy + 40.0;
+        if b_type == BuildingType::Warship {
+            building.rally_x = wx;
+            building.rally_y = wy;
+        } else {
+            building.rally_x = (wx + 55.0).clamp(60.0, MAP_WIDTH - 60.0);
+            building.rally_y = (wy + 55.0).clamp(60.0, MAP_HEIGHT - 60.0);
+        }
 
         crate::simulation::apply_tech_bonuses_to_building(
             &mut building,

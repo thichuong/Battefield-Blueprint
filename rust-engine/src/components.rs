@@ -386,6 +386,16 @@ pub enum BuildingType {
     LaserArtillery = 7,  // Khoa học tối thượng: Xe pháo lazer (Công trình di chuyển, bắn tia laser + Khiên)
 }
 
+impl BuildingType {
+    /// Công trình có khả năng tạo lính (có điểm tập kết / hướng di chuyển cho quân mới sinh)
+    pub fn is_unit_producer(self) -> bool {
+        matches!(
+            self,
+            BuildingType::CommandCenter | BuildingType::Barracks | BuildingType::Warship
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub enum UnitOrder {
     #[default]
@@ -703,6 +713,24 @@ pub struct ShockwaveEffect {
     pub lifetime: f32,
     pub max_lifetime: f32,
     pub color: ParticleColor,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClickIndicatorKind {
+    Move,
+    Attack,
+    Harvest,
+    Build,
+    Rally,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ClickIndicator {
+    pub x: f32,
+    pub y: f32,
+    pub kind: ClickIndicatorKind,
+    pub lifetime: f32,
+    pub max_lifetime: f32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

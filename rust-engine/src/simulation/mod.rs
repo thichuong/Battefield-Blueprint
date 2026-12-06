@@ -110,6 +110,11 @@ pub fn step(engine: &mut GameEngine, dt: f32) {
         }
         engine.shockwaves.retain(|sw| sw.lifetime > 0.0);
 
+        for ci in &mut engine.click_indicators {
+            ci.lifetime -= dt;
+        }
+        engine.click_indicators.retain(|ci| ci.lifetime > 0.0);
+
         // Giảm thời gian chớp sáng trúng đòn (Hit Flash)
         for u in &mut engine.units {
             if u.hit_flash_timer > 0.0 {

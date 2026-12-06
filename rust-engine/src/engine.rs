@@ -82,6 +82,7 @@ pub struct GameEngine {
     pub floating_texts: Vec<FloatingText>,
     pub particles: Vec<Particle>,
     pub shockwaves: Vec<ShockwaveEffect>,
+    pub click_indicators: Vec<ClickIndicator>,
     pub spatial_grid: SpatialGrid,
     pub scratchpad: SimScratchpad,
 
@@ -269,6 +270,7 @@ impl GameEngine {
             floating_texts: Vec::new(),
             particles: Vec::new(),
             shockwaves: Vec::new(),
+            click_indicators: Vec::new(),
             spatial_grid: SpatialGrid::new(),
             scratchpad: SimScratchpad::new(),
 
@@ -399,6 +401,7 @@ impl GameEngine {
             floating_texts: Vec::new(),
             particles: Vec::new(),
             shockwaves: Vec::new(),
+            click_indicators: Vec::new(),
             spatial_grid: SpatialGrid::new(),
             scratchpad: SimScratchpad::new(),
 
@@ -753,6 +756,7 @@ impl GameEngine {
         self.floating_texts.clear();
         self.particles.clear();
         self.shockwaves.clear();
+        self.click_indicators.clear();
         self.spatial_grid.clear();
 
         // 3. Reset toàn bộ sương mù chiến trận (Fog of War)
