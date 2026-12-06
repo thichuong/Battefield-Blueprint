@@ -288,6 +288,8 @@ pub fn handle_hotkeys(engine: &mut GameEngine, key: &str) {
             engine
                 .outgoing_events
                 .push(EngineToReactEvent::OpenTechTreeModal);
+            engine.tech_dirty = true;
+            engine.autoplay_dirty = true;
             send_sync_event(engine);
         }
         "KeyB" => {
@@ -295,6 +297,7 @@ pub fn handle_hotkeys(engine: &mut GameEngine, key: &str) {
             engine
                 .outgoing_events
                 .push(EngineToReactEvent::OpenAutoPlayModal);
+            engine.autoplay_dirty = true;
             send_sync_event(engine);
         }
         "KeyF" => {

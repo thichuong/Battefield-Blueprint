@@ -22,6 +22,7 @@ import {
   TurretDefenseLine,
   TechState,
   SpecializationPath,
+  createDefaultAutoPlayConfig,
 } from '../bridge/wasmBridge';
 import { TurretDefenseModal } from './TurretDefenseModal';
 
@@ -31,6 +32,7 @@ interface AutoPlayModalProps {
   autoPlayConfig: AutoPlayConfig;
   techState?: TechState;
   onUpdateConfig: (newConfig: AutoPlayConfig) => void;
+  onResetDefaults?: () => void;
 }
 
 interface UnitOptionConfig {
@@ -71,6 +73,7 @@ export const AutoPlayModal: React.FC<AutoPlayModalProps> = ({
   autoPlayConfig,
   techState,
   onUpdateConfig,
+  onResetDefaults,
 }) => {
   const [selectedLoopIndex, setSelectedLoopIndex] = useState<number>(0);
   const [isDefenseModalOpen, setIsDefenseModalOpen] = useState<boolean>(false);
@@ -295,129 +298,11 @@ export const AutoPlayModal: React.FC<AutoPlayModalProps> = ({
   };
 
   const handleResetDefaults = () => {
-    const defaultCfg: AutoPlayConfig = {
-      enabled: false,
-      priority_techs: [],
-      turret_defense: {
-        enabled: true,
-        p1: [850, 3800],
-        p2: [1300, 4250],
-        spacing: 90,
-        rows: 1,
-        row_spacing: 80,
-      },
-      loops: [
-        {
-          id: 'loop_production',
-          name: 'Sản Xuất',
-          enabled: true,
-          current_card_index: 0,
-          current_card_progress: 0,
-          card_timer: 0,
-          cards: [
-            {
-              id: 'card_prod_worker',
-              name: 'Mua 2 Thợ Mỏ (Engineer)',
-              enabled: true,
-              conditions: [{ type: 'UnitCountLessThan', unit_type: 'Engineer', count: 7 }],
-              action: { type: 'TrainUnit', unit_type: 'Engineer', count: 2 },
-            },
-            {
-              id: 'card_prod_supply',
-              name: 'Xây SupplyDepot tránh kẹt',
-              enabled: true,
-              conditions: [{ type: 'SupplyNearCap' }],
-              action: { type: 'BuildStructure', building_type: 'SupplyDepot', count: 1 },
-            },
-            {
-              id: 'card_prod_reactor',
-              name: 'Xây 2 PowerReactor',
-              enabled: true,
-              conditions: [{ type: 'Always' }],
-              action: { type: 'BuildStructure', building_type: 'PowerReactor', count: 2 },
-            },
-            {
-              id: 'card_prod_turret',
-              name: 'Xây 2 TurretTower',
-              enabled: true,
-              conditions: [{ type: 'Always' }],
-              action: { type: 'BuildStructure', building_type: 'TurretTower', count: 2 },
-            },
-            {
-              id: 'card_prod_tech',
-              name: 'Nâng cấp Cây Công Nghệ',
-              enabled: true,
-              conditions: [{ type: 'Always' }],
-              action: {
-                type: 'ResearchTech',
-                tech_id: 'dark_matter_rockets',
-                use_priority_queue: true,
-              },
-            },
-            {
-              id: 'card_prod_barracks',
-              name: 'Xây 1 Barracks',
-              enabled: true,
-              conditions: [{ type: 'Always' }],
-              action: { type: 'BuildStructure', building_type: 'Barracks', count: 1 },
-            },
-            {
-              id: 'card_prod_converter',
-              name: 'Xây EnergyConverter',
-              enabled: true,
-              conditions: [{ type: 'ReactorPerConverterRatio' }],
-              action: { type: 'BuildStructure', building_type: 'EnergyConverter', count: 1 },
-            },
-            {
-              id: 'card_prod_shock',
-              name: 'Mua ShockTrooper (>150 Khoáng)',
-              enabled: true,
-              conditions: [{ type: 'MineralsGreaterThan', amount: 150 }],
-              action: { type: 'TrainUnit', unit_type: 'ShockTrooper', count: 1 },
-            },
-            {
-              id: 'card_prod_rifle',
-              name: 'Mua Rifleman (>150 Khoáng)',
-              enabled: true,
-              conditions: [{ type: 'MineralsGreaterThan', amount: 150 }],
-              action: { type: 'TrainUnit', unit_type: 'Rifleman', count: 1 },
-            },
-            {
-              id: 'card_prod_delay',
-              name: 'Tạm nghỉ sản xuất (Delay 2s)',
-              enabled: true,
-              conditions: [{ type: 'Always' }],
-              action: { type: 'Delay', seconds: 2.0 },
-            },
-          ],
-        },
-        {
-          id: 'loop_military',
-          name: 'Quân Sự',
-          enabled: true,
-          current_card_index: 0,
-          current_card_progress: 0,
-          card_timer: 0,
-          cards: [
-            {
-              id: 'card_mil_attack',
-              name: 'Tự động tấn công (>40 lính)',
-              enabled: true,
-              conditions: [{ type: 'UnitCountGreaterThan', unit_type: 'Combat', count: 40 }],
-              action: { type: 'AttackWave' },
-            },
-            {
-              id: 'card_mil_delay',
-              name: 'Nghỉ lệnh hành quân (Delay 2s)',
-              enabled: true,
-              conditions: [{ type: 'Always' }],
-              action: { type: 'Delay', seconds: 2.0 },
-            },
-          ],
-        },
-      ],
-    };
-    onUpdateConfig(defaultCfg);
+    if (onResetDefaults) {
+      onResetDefaults();
+    } else {
+      onUpdateConfig(createDefaultAutoPlayConfig());
+    }
     setSelectedLoopIndex(0);
   };
 
@@ -463,8 +348,9 @@ export const AutoPlayModal: React.FC<AutoPlayModalProps> = ({
 
             {/* Reset Defaults */}
             <button
+              type="button"
               onClick={handleResetDefaults}
-              className="p-1.5 text-slate-400 hover:text-amber-300 rounded-lg hover:bg-slate-800 transition-colors"
+              className="p-1.5 text-slate-400 hover:text-amber-300 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
               title="Khôi phục mặc định"
             >
               <RotateCcw className="w-4 h-4" />
@@ -712,11 +598,7 @@ export const AutoPlayModal: React.FC<AutoPlayModalProps> = ({
                                   } else if (t === 'EnergyGreaterThan') {
                                     handleUpdateCardCondition(cardIdx, condIdx, {
                                       type: 'EnergyGreaterThan',
-                                      amount: 100,
-                                    });
-                                  } else if (t === 'ReactorPerConverterRatio') {
-                                    handleUpdateCardCondition(cardIdx, condIdx, {
-                                      type: 'ReactorPerConverterRatio',
+                                      amount: 1200,
                                     });
                                   } else if (t === 'BuildingCountLessThan') {
                                     handleUpdateCardCondition(cardIdx, condIdx, {
@@ -735,7 +617,6 @@ export const AutoPlayModal: React.FC<AutoPlayModalProps> = ({
                                 <option value="UnitCountGreaterThan">Số đơn vị &gt; X</option>
                                 <option value="MineralsGreaterThan">Khoáng sản &gt; X</option>
                                 <option value="EnergyGreaterThan">Năng lượng &gt; X</option>
-                                <option value="ReactorPerConverterRatio">PowerReactor // 4 &gt; EnergyConverter</option>
                               </select>
 
                               {cond.type === 'BuildingCountLessThan' && (

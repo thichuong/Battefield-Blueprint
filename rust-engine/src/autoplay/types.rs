@@ -214,31 +214,11 @@ impl AutoPlayConfig {
                 },
                 AutoCard {
                     id: "card_prod_converter".to_string(),
-                    name: "Xây EnergyConverter (Tỷ lệ 4:1)".to_string(),
+                    name: "Xây EnergyConverter (>1200 Năng lượng)".to_string(),
                     enabled: true,
-                    conditions: vec![AutoCondition::ReactorPerConverterRatio],
+                    conditions: vec![AutoCondition::EnergyGreaterThan { amount: 1200.0 }],
                     action: AutoAction::BuildStructure {
                         building_type: "EnergyConverter".to_string(),
-                        count: 1,
-                    },
-                },
-                AutoCard {
-                    id: "card_prod_shock".to_string(),
-                    name: "Mua ShockTrooper (>150 Khoáng)".to_string(),
-                    enabled: true,
-                    conditions: vec![AutoCondition::MineralsGreaterThan { amount: 150.0 }],
-                    action: AutoAction::TrainUnit {
-                        unit_type: "ShockTrooper".to_string(),
-                        count: 1,
-                    },
-                },
-                AutoCard {
-                    id: "card_prod_rifle".to_string(),
-                    name: "Mua Rifleman (>150 Khoáng)".to_string(),
-                    enabled: true,
-                    conditions: vec![AutoCondition::MineralsGreaterThan { amount: 150.0 }],
-                    action: AutoAction::TrainUnit {
-                        unit_type: "Rifleman".to_string(),
                         count: 1,
                     },
                 },

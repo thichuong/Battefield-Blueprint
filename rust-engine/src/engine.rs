@@ -843,8 +843,10 @@ impl GameEngine {
         self.income_calc_timer = 0.0;
         self.enemy_autoplay = crate::autoplay::AutoPlayState::default_for_enemy();
 
-        // 8. Dọn dẹp sự kiện cũ còn sót lại trong hàng đợi
+        // 8. Dọn dẹp sự kiện cũ còn sót lại trong hàng đợi và đánh dấu đồng bộ lại Tech/AutoPlay về React
         self.outgoing_events.clear();
+        self.tech_dirty = true;
+        self.autoplay_dirty = true;
 
         // 9. Sinh lại Căn cứ chính và 3 Thợ mỏ khởi đầu cho tất cả slot active
         self.init_base();

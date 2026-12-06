@@ -31,6 +31,7 @@ pub enum ReactToEngineCommand {
     UpdateAutoPlayConfig {
         config_json: String,
     },
+    ResetAutoPlayDefaults,
     TogglePriorityTech {
         tech_id: String,
     },

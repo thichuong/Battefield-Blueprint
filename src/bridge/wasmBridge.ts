@@ -250,6 +250,119 @@ export interface AutoPlayConfig {
   loops: AutoLoop[];
 }
 
+export function createDefaultAutoPlayConfig(): AutoPlayConfig {
+  return {
+    enabled: false,
+    priority_techs: [],
+    preferred_formation: 'Line',
+    preferred_specialization: null,
+    turret_defense: {
+      enabled: true,
+      p1: [691.42, 3825.74],
+      p2: [974.26, 4108.58],
+      spacing: 90,
+      rows: 1,
+      row_spacing: 80,
+    },
+    loops: [
+      {
+        id: 'loop_production',
+        name: 'Sản Xuất',
+        enabled: true,
+        current_card_index: 0,
+        current_card_progress: 0,
+        card_timer: 0,
+        cards: [
+          {
+            id: 'card_prod_worker',
+            name: 'Mua 2 Thợ Mỏ',
+            enabled: true,
+            conditions: [{ type: 'UnitCountLessThan', unit_type: 'Engineer', count: 7 }],
+            action: { type: 'TrainUnit', unit_type: 'Engineer', count: 2 },
+          },
+          {
+            id: 'card_prod_supply',
+            name: 'Xây SupplyDepot tránh kẹt',
+            enabled: true,
+            conditions: [{ type: 'SupplyNearCap' }],
+            action: { type: 'BuildStructure', building_type: 'SupplyDepot', count: 1 },
+          },
+          {
+            id: 'card_prod_reactor',
+            name: 'Xây 2 PowerReactor',
+            enabled: true,
+            conditions: [{ type: 'BuildingCountLessThan', building_type: 'PowerReactor', count: 10 }],
+            action: { type: 'BuildStructure', building_type: 'PowerReactor', count: 2 },
+          },
+          {
+            id: 'card_prod_turret',
+            name: 'Xây 2 TurretTower',
+            enabled: true,
+            conditions: [{ type: 'BuildingCountLessThan', building_type: 'TurretTower', count: 12 }],
+            action: { type: 'BuildStructure', building_type: 'TurretTower', count: 2 },
+          },
+          {
+            id: 'card_prod_tech',
+            name: 'Nâng cấp Công Nghệ',
+            enabled: true,
+            conditions: [{ type: 'Always' }],
+            action: {
+              type: 'ResearchTech',
+              tech_id: 'dark_matter_rockets',
+              use_priority_queue: true,
+            },
+          },
+          {
+            id: 'card_prod_barracks',
+            name: 'Xây 1 Barracks',
+            enabled: true,
+            conditions: [{ type: 'BuildingCountLessThan', building_type: 'Barracks', count: 6 }],
+            action: { type: 'BuildStructure', building_type: 'Barracks', count: 1 },
+          },
+          {
+            id: 'card_prod_converter',
+            name: 'Xây EnergyConverter (>1200 Năng lượng)',
+            enabled: true,
+            conditions: [{ type: 'EnergyGreaterThan', amount: 1200 }],
+            action: { type: 'BuildStructure', building_type: 'EnergyConverter', count: 1 },
+          },
+          {
+            id: 'card_prod_delay',
+            name: 'Tạm nghỉ sản xuất (Delay 2s)',
+            enabled: true,
+            conditions: [{ type: 'Always' }],
+            action: { type: 'Delay', seconds: 2.0 },
+          },
+        ],
+      },
+      {
+        id: 'loop_military',
+        name: 'Quân Sự',
+        enabled: true,
+        current_card_index: 0,
+        current_card_progress: 0,
+        card_timer: 0,
+        cards: [
+          {
+            id: 'card_mil_attack',
+            name: 'Tự động tấn công (>20 Lính)',
+            enabled: true,
+            conditions: [{ type: 'UnitCountGreaterThan', unit_type: 'Combat', count: 20 }],
+            action: { type: 'AttackWave' },
+          },
+          {
+            id: 'card_mil_delay',
+            name: 'Nghỉ lệnh hành quân (Delay 2s)',
+            enabled: true,
+            conditions: [{ type: 'Always' }],
+            action: { type: 'Delay', seconds: 2.0 },
+          },
+        ],
+      },
+    ],
+  };
+}
+
 export interface PlayerSlotConfig {
   slot_index: number;
   active: boolean;

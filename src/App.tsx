@@ -1,5 +1,13 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { wasmBridge, EngineSyncState, AutoPlayConfig, PlayerSlotConfig, GameConfigData, SpecializationPath } from './bridge/wasmBridge';
+import {
+  wasmBridge,
+  EngineSyncState,
+  AutoPlayConfig,
+  PlayerSlotConfig,
+  GameConfigData,
+  SpecializationPath,
+  createDefaultAutoPlayConfig,
+} from './bridge/wasmBridge';
 import { MainMenu } from './components/MainMenu';
 import { TechTreeModal } from './components/TechTreeModal';
 import { SettingsModal, FpsLimit } from './components/SettingsModal';
@@ -26,128 +34,7 @@ export function resolveEffectiveFps(limit: FpsLimit): number | 'unlimited' {
 }
 
 
-const defaultAutoPlay: AutoPlayConfig = {
-  enabled: false,
-  priority_techs: [],
-  turret_defense: {
-    enabled: true,
-    p1: [850, 3800],
-    p2: [1300, 4250],
-    spacing: 90,
-    rows: 1,
-    row_spacing: 80,
-  },
-  loops: [
-    {
-      id: 'loop_production',
-      name: 'Sản Xuất',
-      enabled: true,
-      current_card_index: 0,
-      current_card_progress: 0,
-      card_timer: 0,
-      cards: [
-        {
-          id: 'card_prod_worker',
-          name: 'Mua 2 Thợ Mỏ (Engineer)',
-          enabled: true,
-          conditions: [{ type: 'UnitCountLessThan', unit_type: 'Engineer', count: 7 }],
-          action: { type: 'TrainUnit', unit_type: 'Engineer', count: 2 },
-        },
-        {
-          id: 'card_prod_supply',
-          name: 'Xây SupplyDepot tránh kẹt',
-          enabled: true,
-          conditions: [{ type: 'SupplyNearCap' }],
-          action: { type: 'BuildStructure', building_type: 'SupplyDepot', count: 1 },
-        },
-        {
-          id: 'card_prod_reactor',
-          name: 'Xây 2 PowerReactor',
-          enabled: true,
-          conditions: [{ type: 'Always' }],
-          action: { type: 'BuildStructure', building_type: 'PowerReactor', count: 2 },
-        },
-        {
-          id: 'card_prod_turret',
-          name: 'Xây 2 TurretTower',
-          enabled: true,
-          conditions: [{ type: 'Always' }],
-          action: { type: 'BuildStructure', building_type: 'TurretTower', count: 2 },
-        },
-        {
-          id: 'card_prod_tech',
-          name: 'Nâng cấp Cây Công Nghệ',
-          enabled: true,
-          conditions: [{ type: 'Always' }],
-          action: {
-            type: 'ResearchTech',
-            tech_id: 'dark_matter_rockets',
-            use_priority_queue: true,
-          },
-        },
-        {
-          id: 'card_prod_barracks',
-          name: 'Xây 1 Barracks',
-          enabled: true,
-          conditions: [{ type: 'Always' }],
-          action: { type: 'BuildStructure', building_type: 'Barracks', count: 1 },
-        },
-        {
-          id: 'card_prod_converter',
-          name: 'Xây EnergyConverter',
-          enabled: true,
-          conditions: [{ type: 'ReactorPerConverterRatio' }],
-          action: { type: 'BuildStructure', building_type: 'EnergyConverter', count: 1 },
-        },
-        {
-          id: 'card_prod_shock',
-          name: 'Mua ShockTrooper (>150 Khoáng)',
-          enabled: true,
-          conditions: [{ type: 'MineralsGreaterThan', amount: 150 }],
-          action: { type: 'TrainUnit', unit_type: 'ShockTrooper', count: 1 },
-        },
-        {
-          id: 'card_prod_rifle',
-          name: 'Mua Rifleman (>150 Khoáng)',
-          enabled: true,
-          conditions: [{ type: 'MineralsGreaterThan', amount: 150 }],
-          action: { type: 'TrainUnit', unit_type: 'Rifleman', count: 1 },
-        },
-        {
-          id: 'card_prod_delay',
-          name: 'Tạm nghỉ sản xuất (Delay 2s)',
-          enabled: true,
-          conditions: [{ type: 'Always' }],
-          action: { type: 'Delay', seconds: 2.0 },
-        },
-      ],
-    },
-    {
-      id: 'loop_military',
-      name: 'Quân Sự',
-      enabled: true,
-      current_card_index: 0,
-      current_card_progress: 0,
-      card_timer: 0,
-      cards: [
-        {
-          id: 'card_mil_attack',
-          name: 'Tự động tấn công (>40 lính)',
-          enabled: true,
-          conditions: [{ type: 'UnitCountGreaterThan', unit_type: 'Combat', count: 40 }],
-          action: { type: 'AttackWave' },
-        },
-        {
-          id: 'card_mil_delay',
-          name: 'Nghỉ lệnh hành quân (Delay 2s)',
-          enabled: true,
-          conditions: [{ type: 'Always' }],
-          action: { type: 'Delay', seconds: 2.0 },
-        },
-      ],
-    },
-  ],
-};
+const defaultAutoPlay: AutoPlayConfig = createDefaultAutoPlayConfig();
 
 const initialGameState: EngineSyncState = {
   player_minerals: 200,
@@ -678,7 +565,10 @@ export const App: React.FC = () => {
     setIsSettingsOpen(false);
     setIsGuideOpen(false);
     wasAutoPausedRef.current = false;
-    setGameState(initialGameState);
+    setGameState((prev) => ({
+      ...initialGameState,
+      autoplay_state: prev.autoplay_state,
+    }));
     wasmBridge.sendCommand({
       type: 'StartGame',
       difficulty,
@@ -728,7 +618,10 @@ export const App: React.FC = () => {
     setIsSettingsOpen(false);
     setIsGuideOpen(false);
     wasAutoPausedRef.current = false;
-    setGameState(initialGameState);
+    setGameState((prev) => ({
+      ...initialGameState,
+      autoplay_state: prev.autoplay_state,
+    }));
     wasmBridge.sendCommand({ type: 'RestartGame' });
     soundEngine.playSound('order');
   };
@@ -758,6 +651,16 @@ export const App: React.FC = () => {
     wasmBridge.sendCommand({
       type: 'UpdateAutoPlayConfig',
       config_json: JSON.stringify(newCfg),
+    });
+  };
+
+  const handleResetAutoPlayDefaults = () => {
+    setGameState((prev) => ({
+      ...prev,
+      autoplay_state: createDefaultAutoPlayConfig(),
+    }));
+    wasmBridge.sendCommand({
+      type: 'ResetAutoPlayDefaults',
     });
   };
 
@@ -833,6 +736,7 @@ export const App: React.FC = () => {
         autoPlayConfig={gameState.autoplay_state}
         techState={gameState.tech_state}
         onUpdateConfig={handleUpdateAutoPlayConfig}
+        onResetDefaults={handleResetAutoPlayDefaults}
       />
 
       {/* Mini status badge khi đang trong trận */}

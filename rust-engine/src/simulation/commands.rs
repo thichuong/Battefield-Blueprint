@@ -71,6 +71,11 @@ pub fn process_commands(engine: &mut GameEngine) {
                 }
                 send_sync_event(engine);
             }
+            ReactToEngineCommand::ResetAutoPlayDefaults => {
+                engine.autoplay = crate::autoplay::AutoPlayState::default();
+                engine.autoplay_dirty = true;
+                send_sync_event(engine);
+            }
             ReactToEngineCommand::TogglePriorityTech { tech_id } => {
                 let is_extended = get_extended_tech_specialization(&tech_id).is_some();
                 if let Some(pos) = engine

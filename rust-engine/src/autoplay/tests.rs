@@ -9,19 +9,28 @@ fn test_default_autoplay_config() {
     assert!(!config.enabled);
     assert_eq!(config.loops.len(), 2);
     assert_eq!(config.loops[0].name, "Sản Xuất");
-    assert_eq!(config.loops[0].cards.len(), 10);
+    assert_eq!(config.loops[0].cards.len(), 8);
     assert!(config.loops[0]
         .cards
         .iter()
         .any(|c| c.id == "card_prod_supply"));
-    assert!(config.loops[0]
+    assert!(!config.loops[0]
         .cards
         .iter()
         .any(|c| c.id == "card_prod_shock"));
-    assert!(config.loops[0]
+    assert!(!config.loops[0]
         .cards
         .iter()
         .any(|c| c.id == "card_prod_rifle"));
+    let converter_card = config.loops[0]
+        .cards
+        .iter()
+        .find(|c| c.id == "card_prod_converter")
+        .unwrap();
+    assert_eq!(
+        converter_card.conditions,
+        vec![AutoCondition::EnergyGreaterThan { amount: 1200.0 }]
+    );
     let delay_card = config.loops[0]
         .cards
         .iter()

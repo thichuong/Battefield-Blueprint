@@ -2573,3 +2573,200 @@ fn test_taoist_swordmaster_hp_regen_scales_with_realm() {
         assert!((u.hp - u.max_hp).abs() < 1e-4);
     }
 }
+
+#[test]
+fn test_restart_and_start_sync_priority_techs_and_tech_state() {
+    use crate::bridge::{EngineToReactEvent, ReactToEngineCommand};
+    let mut engine = GameEngine::new_headless();
+    engine.is_headless = false;
+
+    engine
+        .pending_commands
+        .push_back(ReactToEngineCommand::TogglePriorityTech {
+            tech_id: "focused_laser".to_string(),
+        });
+    process_commands(&mut engine);
+    engine.outgoing_events.clear();
+    assert!(!engine.tech_dirty);
+    assert!(!engine.autoplay_dirty);
+
+    // RestartGame phải đồng bộ lại cả tech_state lẫn autoplay_state (priority_techs)
+    engine
+        .pending_commands
+        .push_back(ReactToEngineCommand::RestartGame);
+    process_commands(&mut engine);
+
+    let sync = engine.outgoing_events.iter().find_map(|ev| match ev {
+        EngineToReactEvent::SyncState {
+            tech_state,
+            autoplay_state,
+            ..
+        } => Some((tech_state.clone(), autoplay_state.clone())),
+        _ => None,
+    });
+    let (tech_json, autoplay_json) = sync.expect("RestartGame phải bắn SyncState");
+    assert!(!tech_json.is_empty(), "RestartGame phải gửi tech_state");
+    assert!(
+        !autoplay_json.is_empty(),
+        "RestartGame phải gửi autoplay_state"
+    );
+    let parsed: crate::autoplay::AutoPlayConfig =
+        serde_json::from_str(&autoplay_json).expect("autoplay_state JSON hợp lệ");
+    assert_eq!(parsed.priority_techs, vec!["focused_laser".to_string()]);
+
+    // StartGame từ menu cũng phải đồng bộ lại cả tech_state và autoplay_state
+    engine.outgoing_events.clear();
+    engine
+        .pending_commands
+        .push_back(ReactToEngineCommand::StartGame {
+            difficulty: "normal".to_string(),
+            slots: vec![],
+        });
+    process_commands(&mut engine);
+
+    let sync_start = engine.outgoing_events.iter().find_map(|ev| match ev {
+        EngineToReactEvent::SyncState {
+            tech_state,
+            autoplay_state,
+            ..
+        } => Some((tech_state.clone(), autoplay_state.clone())),
+        _ => None,
+    });
+    let (tech_json2, autoplay_json2) = sync_start.expect("StartGame phải bắn SyncState");
+    assert!(!tech_json2.is_empty(), "StartGame phải gửi tech_state");
+    assert!(
+        !autoplay_json2.is_empty(),
+        "StartGame phải gửi autoplay_state"
+    );
+}
+
+#[test]
+fn test_open_tech_tree_modal_syncs_autoplay_priority_techs() {
+    use crate::bridge::{EngineToReactEvent, ReactToEngineCommand};
+    let mut engine = GameEngine::new_headless();
+    engine.is_headless = false;
+    engine.camera.viewport_w = 1280.0;
+    engine.camera.viewport_h = 720.0;
+
+    engine
+        .pending_commands
+        .push_back(ReactToEngineCommand::TogglePriorityTech {
+            tech_id: "dark_matter_rockets".to_string(),
+        });
+    process_commands(&mut engine);
+    engine.outgoing_events.clear();
+    assert!(!engine.tech_dirty);
+    assert!(!engine.autoplay_dirty);
+
+    // 1. Click nút Tech Tree [T] trên thanh HUD
+    assert!(check_bevy_hud_click(&mut engine, 1280.0 - 150.0, 20.0));
+    assert!(engine
+        .outgoing_events
+        .iter()
+        .any(|ev| matches!(ev, EngineToReactEvent::OpenTechTreeModal)));
+    let (_, autoplay_json) = engine
+        .outgoing_events
+        .iter()
+        .find_map(|ev| match ev {
+            EngineToReactEvent::SyncState {
+                tech_state,
+                autoplay_state,
+                ..
+            } => Some((tech_state.clone(), autoplay_state.clone())),
+            _ => None,
+        })
+        .expect("Mở TechTree trên HUD phải bắn SyncState");
+    assert!(
+        !autoplay_json.is_empty(),
+        "Mở TechTree trên HUD phải gửi kèm autoplay_state"
+    );
+
+    // 2. Nhấn phím KeyT
+    engine.outgoing_events.clear();
+    handle_hotkeys(&mut engine, "KeyT");
+    assert!(engine
+        .outgoing_events
+        .iter()
+        .any(|ev| matches!(ev, EngineToReactEvent::OpenTechTreeModal)));
+    let (tech_json2, autoplay_json2) = engine
+        .outgoing_events
+        .iter()
+        .find_map(|ev| match ev {
+            EngineToReactEvent::SyncState {
+                tech_state,
+                autoplay_state,
+                ..
+            } => Some((tech_state.clone(), autoplay_state.clone())),
+            _ => None,
+        })
+        .expect("KeyT phải bắn SyncState");
+    assert!(!tech_json2.is_empty(), "KeyT phải gửi kèm tech_state");
+    assert!(
+        !autoplay_json2.is_empty(),
+        "KeyT phải gửi kèm autoplay_state"
+    );
+}
+
+#[test]
+fn test_reset_autoplay_defaults_command_restores_default_config() {
+    use crate::autoplay::{AutoCondition, AutoPlayConfig};
+    use crate::bridge::{EngineToReactEvent, ReactToEngineCommand};
+
+    let mut engine = GameEngine::new_headless();
+    engine.is_headless = false;
+
+    engine.autoplay.config.enabled = true;
+    engine.autoplay.config.priority_techs.push("focused_laser".to_string());
+    engine.autoplay.config.loops.truncate(1);
+    engine.autoplay.config.loops[0].cards.clear();
+    engine.autoplay_dirty = false;
+
+    engine
+        .pending_commands
+        .push_back(ReactToEngineCommand::ResetAutoPlayDefaults);
+    process_commands(&mut engine);
+
+    let default_cfg = AutoPlayConfig::default();
+    assert!(!engine.autoplay.config.enabled);
+    assert!(engine.autoplay.config.priority_techs.is_empty());
+    assert_eq!(engine.autoplay.config.loops.len(), default_cfg.loops.len());
+    assert_eq!(
+        engine.autoplay.config.loops[0].cards.len(),
+        default_cfg.loops[0].cards.len()
+    );
+
+    let autoplay_json = engine
+        .outgoing_events
+        .iter()
+        .find_map(|ev| match ev {
+            EngineToReactEvent::SyncState { autoplay_state, .. } => Some(autoplay_state.clone()),
+            _ => None,
+        })
+        .expect("ResetAutoPlayDefaults phải bắn SyncState");
+    let synced: AutoPlayConfig = serde_json::from_str(&autoplay_json).unwrap();
+    assert_eq!(synced.loops[0].cards.len(), 8);
+    assert_eq!(
+        synced.loops[0]
+            .cards
+            .iter()
+            .find(|c| c.id == "card_prod_reactor")
+            .unwrap()
+            .conditions,
+        vec![AutoCondition::BuildingCountLessThan {
+            building_type: "PowerReactor".to_string(),
+            count: 10
+        }]
+    );
+    assert_eq!(
+        synced.loops[1]
+            .cards
+            .iter()
+            .find(|c| c.id == "card_mil_attack")
+            .unwrap()
+            .conditions,
+        vec![AutoCondition::UnitCountGreaterThan {
+            unit_type: "Combat".to_string(),
+            count: 20
+        }]
+    );
+}
