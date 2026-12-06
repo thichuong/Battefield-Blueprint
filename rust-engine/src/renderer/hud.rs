@@ -7,6 +7,10 @@ use crate::map::{MAP_HEIGHT, MAP_WIDTH};
 use crate::renderer::command_card::render_command_card;
 use crate::renderer::effects::{render_attack_move_cursor_ctx, render_floating_texts_ctx};
 use crate::renderer::get_team_color;
+use crate::simulation::{
+    collect_selection_groups, is_multi_selection_panel, selection_card_layout, selection_card_rect,
+    SelectionGroupKind,
+};
 use crate::GameEngine;
 use web_sys::CanvasRenderingContext2d;
 
@@ -397,6 +401,11 @@ pub fn render_selection_info_panel(
     ctx.set_stroke_style_str("#0284c7");
     ctx.set_line_width(1.5);
     ctx.stroke_rect(x, y, w, h);
+
+    if is_multi_selection_panel(engine) {
+        render_multi_selection_panel(engine, ctx, x, y, w, h);
+        return;
+    }
 
     // 1. Nếu đang chọn 1 công trình
     if let Some(bid) = engine.selected_building_id {
@@ -840,64 +849,183 @@ pub fn render_selection_info_panel(
             return;
         }
     }
+}
 
-    // 3. Nếu đang chọn nhiều lính
-    if engine.selected_unit_ids.len() > 1 {
-        ctx.set_font("bold 14px monospace");
-        ctx.set_fill_style_str("#00e5ff");
+fn render_multi_selection_panel(
+    engine: &GameEngine,
+    ctx: &CanvasRenderingContext2d,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+) {
+    let groups = collect_selection_groups(engine);
+    if groups.is_empty() {
+        return;
+    }
+
+    let total_count: usize = groups.iter().map(|g| g.count).sum();
+    ctx.set_font("bold 13px monospace");
+    ctx.set_fill_style_str("#00e5ff");
+    let _ = ctx.fill_text(
+        &format!("SELECTED FORCES ({})", total_count),
+        x + 12.0,
+        y + 20.0,
+    );
+
+    if !engine.selected_unit_ids.is_empty() {
+        let active_form = engine.team_formation(Team::Player);
+        ctx.set_font("bold 11px monospace");
+        ctx.set_fill_style_str("#38bdf8");
+        ctx.set_text_align("right");
         let _ = ctx.fill_text(
-            &format!("SELECTED SQUAD ({} UNITS)", engine.selected_unit_ids.len()),
-            x + 16.0,
-            y + 28.0,
+            &format!("📐 {}", active_form.button_label()),
+            x + w - 12.0,
+            y + 20.0,
         );
+        ctx.set_text_align("left");
+    }
 
-        let mut workers = 0;
-        let mut combat_count = 0;
-        let mut evo_count = 0;
+    let layout = selection_card_layout(groups.len());
+    let max_slots = layout.cols * layout.rows;
+    let is_compact = layout.rows >= 3;
+    let mut hovered_label: Option<&str> = None;
 
-        for uid in &engine.selected_unit_ids {
-            if let Some(u) = engine.get_unit_by_id(*uid) {
-                match u.unit_type {
-                    UnitType::Engineer => workers += 1,
-                    UnitType::ShockTrooper
-                    | UnitType::Rifleman
-                    | UnitType::Vanguard
-                    | UnitType::LaserMarksman => {
-                        combat_count += 1;
+    for (idx, entry) in groups.iter().take(max_slots).enumerate() {
+        let (rx, ry, rw, rh) = selection_card_rect(&layout, idx);
+        let cx = x + (rx as f64);
+        let cy = y + (ry as f64);
+        let cw = rw as f64;
+        let ch = rh as f64;
+        let is_hovered = engine.hovered_selection_slot == Some(idx);
+        let is_building = matches!(entry.kind, SelectionGroupKind::Building(_));
+
+        let short_label = match entry.kind {
+            SelectionGroupKind::Unit(ut) => engine.config.get_unit_short_name(ut),
+            SelectionGroupKind::Building(bt) => engine.config.get_building_short_name(bt),
+        };
+        if is_hovered {
+            hovered_label = Some(short_label);
+        }
+
+        // Nền thẻ đơn vị
+        ctx.set_fill_style_str(if is_hovered {
+            "#153859"
+        } else if is_building {
+            "#0b253c"
+        } else {
+            "#0a1c2e"
+        });
+        ctx.fill_rect(cx, cy, cw, ch);
+
+        // Viền thẻ đơn vị
+        ctx.set_stroke_style_str(if is_hovered {
+            "#00e5ff"
+        } else if is_building {
+            "#0284c7"
+        } else {
+            "#1e3a5f"
+        });
+        ctx.set_line_width(if is_hovered { 1.5 } else { 1.0 });
+        ctx.stroke_rect(cx, cy, cw, ch);
+
+        // Vẽ biểu tượng vector thu nhỏ từ GPU Texture Cache
+        if let Some(ref cache) = engine.gpu_cache {
+            match entry.kind {
+                SelectionGroupKind::Unit(ut) => {
+                    let ut_idx = ut as usize;
+                    if let Some(sprite) = cache
+                        .unit_sprites
+                        .get(ut_idx)
+                        .and_then(|colors| colors.first())
+                        .and_then(|facings| facings.get(1))
+                        .and_then(|frames| frames.first())
+                    {
+                        let icon_size = if is_compact { 22.0 } else { 34.0 };
+                        let icon_x = if is_compact {
+                            cx + 4.0
+                        } else {
+                            cx + (cw - icon_size) * 0.42
+                        };
+                        let icon_y = if is_compact {
+                            cy + 3.0
+                        } else {
+                            cy + 5.0
+                        };
+                        let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
+                            sprite, icon_x, icon_y, icon_size, icon_size,
+                        );
                     }
-                    _ => {
-                        evo_count += 1;
+                }
+                SelectionGroupKind::Building(bt) => {
+                    let bt_idx = bt as usize;
+                    if let Some(sprite) = cache
+                        .building_sprites
+                        .get(bt_idx)
+                        .and_then(|colors| colors.first())
+                    {
+                        let sw = (sprite.width() as f64).max(1.0);
+                        let sh = (sprite.height() as f64).max(1.0);
+                        let max_w = if is_compact { 26.0 } else { cw * 0.62 };
+                        let max_h = if is_compact { 19.0 } else { 29.0 };
+                        let scale = (max_w / sw).min(max_h / sh);
+                        let dw = sw * scale;
+                        let dh = sh * scale;
+                        let icon_x = if is_compact {
+                            cx + 4.0
+                        } else {
+                            cx + (cw - dw) * 0.40
+                        };
+                        let icon_y = if is_compact {
+                            cy + (22.0 - dh) * 0.5 + 2.0
+                        } else {
+                            cy + (36.0 - dh) * 0.5 + 4.0
+                        };
+                        let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
+                            sprite, icon_x, icon_y, dw, dh,
+                        );
                     }
                 }
             }
         }
 
-        ctx.set_font("12px monospace");
-        ctx.set_fill_style_str("#e2e8f0");
-        let _ = ctx.fill_text(
-            &format!("• Workers: {}  • Regular Forces: {}", workers, combat_count),
-            x + 16.0,
-            y + 62.0,
-        );
-        let _ = ctx.fill_text(
-            &format!("• Evolution Elite Units: {}", evo_count),
-            x + 16.0,
-            y + 88.0,
-        );
-        ctx.set_font("bold 12px monospace");
+        // Huy hiệu số lượng góc trên phải
+        ctx.set_font(if is_compact {
+            "bold 10px monospace"
+        } else {
+            "bold 11px monospace"
+        });
+        ctx.set_text_align("right");
+        ctx.set_fill_style_str(if is_hovered { "#fde047" } else { "#facc15" });
+        let _ = ctx.fill_text(&format!("x{}", entry.count), cx + cw - 4.0, cy + 12.0);
+
+        // Tên viết tắt ở cạnh dưới thẻ
+        ctx.set_font(if is_compact {
+            "bold 8px monospace"
+        } else {
+            "bold 9px monospace"
+        });
+        ctx.set_text_align("center");
+        ctx.set_fill_style_str(if is_hovered { "#ffffff" } else { "#cbd5e1" });
+        let _ = ctx.fill_text(short_label, cx + cw * 0.5, cy + ch - 5.0);
+        ctx.set_text_align("left");
+    }
+
+    // Dòng hướng dẫn thao tác chuột ở chân bảng
+    ctx.set_font("10px monospace");
+    if let Some(lbl) = hovered_label {
         ctx.set_fill_style_str("#38bdf8");
-        let active_form = engine.team_formation(Team::Player);
         let _ = ctx.fill_text(
-            &format!("📐 ĐỘI HÌNH: {}", active_form.display_name()),
-            x + 16.0,
-            y + 118.0,
+            &format!("[Click Trái] Chọn riêng {}  |  [Click Phải] Bỏ {}", lbl, lbl),
+            x + 12.0,
+            y + h - 11.0,
         );
-        ctx.set_font("11px monospace");
+    } else {
         ctx.set_fill_style_str("#64748b");
         let _ = ctx.fill_text(
-            "Phím F / Command Card: Đổi đội hình  |  Phím A: Attack-Move",
-            x + 16.0,
-            y + 144.0,
+            "Click Trái: Chọn riêng loại  |  Click Phải: Bỏ khỏi chọn  |  [F] Đội hình",
+            x + 12.0,
+            y + h - 11.0,
         );
     }
 }

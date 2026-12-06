@@ -75,8 +75,8 @@ pub fn render(engine: &mut GameEngine) {
         return;
     }
 
-    // Đồng bộ selected_unit_set (nếu kích thước hoặc nội dung khác nhau)
-    if engine.selected_unit_set.len() != engine.selected_unit_ids.len() {
+    // Đồng bộ selected_unit_set (khi selection thay đổi hoặc kích thước khác nhau)
+    if engine.selection_dirty || engine.selected_unit_set.len() != engine.selected_unit_ids.len() {
         engine.selected_unit_set.clear();
         for &id in &engine.selected_unit_ids {
             engine.selected_unit_set.insert(id);
@@ -180,8 +180,8 @@ pub fn render(engine: &mut GameEngine) {
         return;
     }
 
-    // Đồng bộ selected_unit_set (nếu kích thước hoặc nội dung khác nhau)
-    if engine.selected_unit_set.len() != engine.selected_unit_ids.len() {
+    // Đồng bộ selected_unit_set (khi selection thay đổi hoặc kích thước khác nhau)
+    if engine.selection_dirty || engine.selected_unit_set.len() != engine.selected_unit_ids.len() {
         engine.selected_unit_set.clear();
         for &id in &engine.selected_unit_ids {
             engine.selected_unit_set.insert(id);

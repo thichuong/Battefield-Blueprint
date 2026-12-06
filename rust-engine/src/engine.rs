@@ -111,6 +111,7 @@ pub struct GameEngine {
     pub is_attack_move_mode: bool,
     pub is_minimap_dragging: bool,
     pub hovered_command_button: Option<usize>,
+    pub hovered_selection_slot: Option<usize>,
 
     // Điều khiển & Vòng lặp
     pub next_id: u32,
@@ -296,6 +297,7 @@ impl GameEngine {
             is_attack_move_mode: false,
             is_minimap_dragging: false,
             hovered_command_button: None,
+            hovered_selection_slot: None,
 
             next_id: 100,
             game_time: 0.0,
@@ -427,6 +429,7 @@ impl GameEngine {
             is_attack_move_mode: false,
             is_minimap_dragging: false,
             hovered_command_button: None,
+            hovered_selection_slot: None,
 
             next_id: 100,
             game_time: 0.0,
@@ -717,6 +720,18 @@ impl GameEngine {
             || !self.selected_movable_building_ids.is_empty()
     }
 
+    /// Đồng bộ `selected_building_id` khi chọn kết hợp hoặc thay đổi danh sách lính/công trình di động.
+    /// Chỉ gán `selected_building_id` cho công trình di động khi đúng 1 công trình di động được chọn (không kèm lính).
+    #[inline]
+    pub fn sync_movable_building_selection(&mut self) {
+        if !self.selected_unit_ids.is_empty() || self.selected_movable_building_ids.len() > 1 {
+            self.selected_building_id = None;
+        } else if self.selected_unit_ids.is_empty() && self.selected_movable_building_ids.len() == 1
+        {
+            self.selected_building_id = self.selected_movable_building_ids.first().copied();
+        }
+    }
+
     #[inline]
     pub fn has_command_card_content(&self) -> bool {
         let has_player_units = self.selected_unit_ids.iter().any(|uid| {
@@ -803,6 +818,7 @@ impl GameEngine {
         self.is_attack_move_mode = false;
         self.is_minimap_dragging = false;
         self.hovered_command_button = None;
+        self.hovered_selection_slot = None;
         self.mouse_screen_x = 0.0;
         self.mouse_screen_y = 0.0;
         self.is_mouse_down = false;

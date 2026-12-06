@@ -249,9 +249,13 @@ pub fn engine_render_frame(now_ms: f64, mouse_x: f32, mouse_y: f32) -> u32 {
             || (engine.mouse_screen_y - mouse_y).abs() > 0.5
         {
             let old_hover = engine.hovered_command_button;
+            let old_sel_hover = engine.hovered_selection_slot;
             simulation::handle_mouse_move(engine, mouse_x, mouse_y);
             if engine.hovered_command_button != old_hover {
                 engine.command_card_dirty = true;
+            }
+            if engine.hovered_selection_slot != old_sel_hover {
+                engine.selection_dirty = true;
             }
             if engine.selection_box.is_some() || engine.is_attack_move_mode {
                 engine.overlay_dirty = true;
@@ -497,9 +501,13 @@ pub fn handle_mouse_move(client_x: f32, client_y: f32) {
     ENGINE_STATE.with(|state| {
         if let Some(ref mut engine) = *state.borrow_mut() {
             let old_hover = engine.hovered_command_button;
+            let old_sel_hover = engine.hovered_selection_slot;
             simulation::handle_mouse_move(engine, client_x, client_y);
             if engine.hovered_command_button != old_hover {
                 engine.command_card_dirty = true;
+            }
+            if engine.hovered_selection_slot != old_sel_hover {
+                engine.selection_dirty = true;
             }
             if engine.selection_box.is_some() || engine.is_attack_move_mode {
                 engine.overlay_dirty = true;

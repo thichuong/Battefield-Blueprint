@@ -2,12 +2,16 @@ use crate::bridge::EngineToReactEvent;
 use crate::components::*;
 use crate::config::{
     COMMAND_CARD_BTN_HEIGHT, COMMAND_CARD_BTN_WIDTH, COMMAND_CARD_GAP, COMMAND_CARD_HEIGHT,
-    COMMAND_CARD_PADDING, COMMAND_CARD_WIDTH, HUD_MARGIN, MINIMAP_SIZE,
+    COMMAND_CARD_PADDING, COMMAND_CARD_WIDTH, HUD_MARGIN, MINIMAP_SIZE, SELECTION_PANEL_HEIGHT,
+    SELECTION_PANEL_WIDTH,
 };
 use crate::map::{MAP_HEIGHT, MAP_WIDTH};
 use crate::simulation::commands::set_player_formation_and_reform;
 use crate::simulation::economy::send_sync_event;
-use crate::simulation::hud_input::{check_bevy_hud_click, handle_command_card_right_click};
+use crate::simulation::hud_input::{
+    check_bevy_hud_click, handle_command_card_right_click, handle_selection_panel_right_click,
+    update_selection_panel_hover,
+};
 use crate::GameEngine;
 
 pub fn handle_mouse_down(engine: &mut GameEngine, button: i32, cx: f32, cy: f32) {
@@ -85,7 +89,8 @@ pub fn handle_mouse_down(engine: &mut GameEngine, button: i32, cx: f32, cy: f32)
                         };
                     }
                 }
-            } else if !engine.selected_movable_building_ids.is_empty() {
+            }
+            if !engine.selected_movable_building_ids.is_empty() {
                 let count = engine.selected_movable_building_ids.len();
                 for (i, &bid) in engine.selected_movable_building_ids.iter().enumerate() {
                     if let Some(b) = engine
@@ -137,6 +142,18 @@ pub fn handle_mouse_down(engine: &mut GameEngine, button: i32, cx: f32, cy: f32)
         let cc_max_x = vw - HUD_MARGIN;
         let cc_min_y = vh - (HUD_MARGIN + COMMAND_CARD_HEIGHT);
         let cc_max_y = vh - HUD_MARGIN;
+
+        // Bấm chuột phải trên Selection Info Panel để bỏ chọn từng loại đơn vị (nếu đang hiển thị)
+        if engine.has_selection_info_content() {
+            let sel_min_x = (vw - SELECTION_PANEL_WIDTH) * 0.5;
+            let sel_max_x = (vw + SELECTION_PANEL_WIDTH) * 0.5;
+            let sel_min_y = vh - (HUD_MARGIN + SELECTION_PANEL_HEIGHT);
+            let sel_max_y = vh - HUD_MARGIN;
+            if (sel_min_x..=sel_max_x).contains(&cx) && (sel_min_y..=sel_max_y).contains(&cy) {
+                handle_selection_panel_right_click(engine, cx - sel_min_x, cy - sel_min_y);
+                return;
+            }
+        }
 
         // Bấm chuột phải trên Command Card để hủy bớt lính trong hàng đợi và hoàn tiền (nếu đang hiển thị)
         if engine.has_command_card_content()
@@ -194,26 +211,27 @@ pub fn handle_mouse_up(engine: &mut GameEngine, button: i32, cx: f32, cy: f32) {
                 })
                 .map(|u| u.id)
                 .collect();
-            if engine.selected_unit_ids.is_empty() {
-                engine.selected_movable_building_ids = engine
-                    .buildings
-                    .iter()
-                    .filter(|b| {
-                        b.team == Team::Player
-                            && b.speed > 0.0
-                            && b.build_progress >= 1.0
-                            && b.x >= w_min_x
-                            && b.x <= w_max_x
-                            && b.y >= w_min_y
-                            && b.y <= w_max_y
-                    })
-                    .map(|b| b.id)
-                    .collect();
+            engine.selected_movable_building_ids = engine
+                .buildings
+                .iter()
+                .filter(|b| {
+                    b.team == Team::Player
+                        && b.speed > 0.0
+                        && b.build_progress >= 1.0
+                        && b.x + b.width * 0.4 >= w_min_x
+                        && b.x - b.width * 0.4 <= w_max_x
+                        && b.y + b.height * 0.4 >= w_min_y
+                        && b.y - b.height * 0.4 <= w_max_y
+                })
+                .map(|b| b.id)
+                .collect();
+            if engine.selected_unit_ids.is_empty() && engine.selected_movable_building_ids.len() == 1
+            {
                 engine.selected_building_id = engine.selected_movable_building_ids.first().copied();
             } else {
-                engine.selected_movable_building_ids.clear();
                 engine.selected_building_id = None;
             }
+            engine.hovered_selection_slot = None;
         } else {
             // Single click selection
             let (wx, wy) = engine.screen_to_world(cx, cy);
@@ -269,6 +287,8 @@ pub fn handle_mouse_move(engine: &mut GameEngine, cx: f32, cy: f32) {
     } else {
         engine.hovered_command_button = None;
     }
+
+    update_selection_panel_hover(engine, cx, cy);
 }
 
 pub fn handle_hotkeys(engine: &mut GameEngine, key: &str) {
@@ -461,97 +481,52 @@ fn push_click_indicator(engine: &mut GameEngine, x: f32, y: f32, kind: ClickIndi
     });
 }
 
-pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
-    if engine.selected_unit_ids.is_empty() {
-        if !engine.selected_movable_building_ids.is_empty() {
-            // Kiểm tra bấm chuột phải vào kẻ địch để tấn công
-            let enemy_unit_info = engine
-                .units
-                .iter()
-                .find(|u| {
-                    engine.are_hostile(Team::Player, u.team)
-                        && ((u.x - wx).powi(2) + (u.y - wy).powi(2)).sqrt() <= 26.0
-                })
-                .map(|u| (u.id, false, u.x, u.y));
-            let enemy_b_info = if enemy_unit_info.is_none() {
-                engine
-                    .buildings
-                    .iter()
-                    .find(|b| {
-                        engine.are_hostile(Team::Player, b.team)
-                            && (wx - b.x).abs() <= b.width * 0.5 + 12.0
-                            && (wy - b.y).abs() <= b.height * 0.5 + 12.0
-                    })
-                    .map(|b| (b.id, true, b.x, b.y))
-            } else {
-                None
+fn issue_movable_buildings_attack(
+    engine: &mut GameEngine,
+    target_id: u32,
+    is_building: bool,
+    tx: f32,
+    ty: f32,
+) -> bool {
+    let mut any_ordered = false;
+    for &bid in &engine.selected_movable_building_ids {
+        if let Some(b) = engine.buildings.iter_mut().find(|b| {
+            b.id == bid && b.team == Team::Player && b.speed > 0.0 && b.build_progress >= 1.0
+        }) {
+            any_ordered = true;
+            b.order = UnitOrder::AttackTarget {
+                target_id,
+                is_building,
             };
-
-            let target = enemy_unit_info.or(enemy_b_info);
-            let count = engine.selected_movable_building_ids.len();
-            let mut any_ordered = false;
-            for (i, &bid) in engine.selected_movable_building_ids.iter().enumerate() {
-                if let Some(b) = engine.buildings.iter_mut().find(|b| {
-                    b.id == bid && b.team == Team::Player && b.speed > 0.0 && b.build_progress >= 1.0
-                }) {
-                    any_ordered = true;
-                    if let Some((tid, is_b, ex, ey)) = target {
-                        b.order = UnitOrder::AttackTarget {
-                            target_id: tid,
-                            is_building: is_b,
-                        };
-                        if b.building_type == BuildingType::Warship {
-                            b.rally_x = ex;
-                            b.rally_y = ey;
-                        }
-                    } else {
-                        let off = ((i as f32) - (count as f32 - 1.0) * 0.5) * 65.0;
-                        let tx = (wx + off).clamp(60.0, MAP_WIDTH - 60.0);
-                        let ty = wy.clamp(60.0, MAP_HEIGHT - 60.0);
-                        b.order = UnitOrder::MoveTo { x: tx, y: ty };
-                        b.rally_x = tx;
-                        b.rally_y = ty;
-                    }
-                }
-            }
-            if any_ordered {
-                push_click_indicator(
-                    engine,
-                    wx,
-                    wy,
-                    if target.is_some() {
-                        ClickIndicatorKind::Attack
-                    } else {
-                        ClickIndicatorKind::Move
-                    },
-                );
-                engine.outgoing_events.push(EngineToReactEvent::PlaySound {
-                    sound: if target.is_some() {
-                        "attack_order".to_string()
-                    } else {
-                        "order".to_string()
-                    },
-                });
-            }
-            return;
-        }
-        if let Some(bid) = engine.selected_building_id {
-            if let Some(b) = engine.buildings.iter_mut().find(|b| {
-                b.id == bid && b.team == Team::Player && b.building_type.is_unit_producer()
-            }) {
-                let rx = wx.clamp(60.0, MAP_WIDTH - 60.0);
-                let ry = wy.clamp(60.0, MAP_HEIGHT - 60.0);
-                b.rally_x = rx;
-                b.rally_y = ry;
-                push_click_indicator(engine, rx, ry, ClickIndicatorKind::Rally);
-                engine.outgoing_events.push(EngineToReactEvent::PlaySound {
-                    sound: "click".to_string(),
-                });
+            if b.building_type == BuildingType::Warship {
+                b.rally_x = tx;
+                b.rally_y = ty;
             }
         }
-        return;
     }
+    any_ordered
+}
 
+fn issue_movable_buildings_move(engine: &mut GameEngine, wx: f32, wy: f32) -> bool {
+    let count = engine.selected_movable_building_ids.len();
+    let mut any_ordered = false;
+    for (i, &bid) in engine.selected_movable_building_ids.iter().enumerate() {
+        if let Some(b) = engine.buildings.iter_mut().find(|b| {
+            b.id == bid && b.team == Team::Player && b.speed > 0.0 && b.build_progress >= 1.0
+        }) {
+            any_ordered = true;
+            let off = ((i as f32) - (count as f32 - 1.0) * 0.5) * 65.0;
+            let tx = (wx + off).clamp(60.0, MAP_WIDTH - 60.0);
+            let ty = wy.clamp(60.0, MAP_HEIGHT - 60.0);
+            b.order = UnitOrder::MoveTo { x: tx, y: ty };
+            b.rally_x = tx;
+            b.rally_y = ty;
+        }
+    }
+    any_ordered
+}
+
+pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
     let has_selected_engineer = engine.selected_unit_ids.iter().any(|uid| {
         engine
             .units
@@ -626,17 +601,40 @@ pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
             .iter()
             .any(|u| u.id == *uid && u.team == Team::Player)
     });
-    if !has_player_unit {
+    let has_movable_building = engine.selected_movable_building_ids.iter().any(|bid| {
+        engine.buildings.iter().any(|b| {
+            b.id == *bid && b.team == Team::Player && b.speed > 0.0 && b.build_progress >= 1.0
+        })
+    });
+
+    if !has_player_unit && !has_movable_building {
+        if let Some(bid) = engine.selected_building_id {
+            if let Some(b) = engine.buildings.iter_mut().find(|b| {
+                b.id == bid && b.team == Team::Player && b.building_type.is_unit_producer()
+            }) {
+                let rx = wx.clamp(60.0, MAP_WIDTH - 60.0);
+                let ry = wy.clamp(60.0, MAP_HEIGHT - 60.0);
+                b.rally_x = rx;
+                b.rally_y = ry;
+                push_click_indicator(engine, rx, ry, ClickIndicatorKind::Rally);
+                engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+                    sound: "click".to_string(),
+                });
+            }
+        }
         return;
     }
 
     // 3. Kiểm tra bấm vào lính địch (Tấn công)
-    let enemy_unit = engine.units.iter().find(|u| {
-        engine.are_hostile(Team::Player, u.team)
-            && ((u.x - wx).powi(2) + (u.y - wy).powi(2)).sqrt() <= 26.0
-    });
-    if let Some(eu) = enemy_unit {
-        let eid = eu.id;
+    let enemy_unit = engine
+        .units
+        .iter()
+        .find(|u| {
+            engine.are_hostile(Team::Player, u.team)
+                && ((u.x - wx).powi(2) + (u.y - wy).powi(2)).sqrt() <= 26.0
+        })
+        .map(|u| (u.id, u.x, u.y));
+    if let Some((eid, ex, ey)) = enemy_unit {
         for uid in &engine.selected_unit_ids {
             if let Some(u) = engine
                 .units
@@ -649,6 +647,7 @@ pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
                 };
             }
         }
+        issue_movable_buildings_attack(engine, eid, false, ex, ey);
         push_click_indicator(engine, wx, wy, ClickIndicatorKind::Attack);
         engine.outgoing_events.push(EngineToReactEvent::PlaySound {
             sound: "attack_order".to_string(),
@@ -657,13 +656,16 @@ pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
     }
 
     // 4. Kiểm tra bấm vào CÔNG TRÌNH ĐỊCH (Tấn công nhà địch hoàn chỉnh)
-    let enemy_b = engine.buildings.iter().find(|b| {
-        engine.are_hostile(Team::Player, b.team)
-            && (wx - b.x).abs() <= b.width * 0.5 + 12.0
-            && (wy - b.y).abs() <= b.height * 0.5 + 12.0
-    });
-    if let Some(eb) = enemy_b {
-        let ebid = eb.id;
+    let enemy_b = engine
+        .buildings
+        .iter()
+        .find(|b| {
+            engine.are_hostile(Team::Player, b.team)
+                && (wx - b.x).abs() <= b.width * 0.5 + 12.0
+                && (wy - b.y).abs() <= b.height * 0.5 + 12.0
+        })
+        .map(|b| (b.id, b.x, b.y));
+    if let Some((ebid, ex, ey)) = enemy_b {
         for uid in &engine.selected_unit_ids {
             if let Some(u) = engine
                 .units
@@ -676,6 +678,7 @@ pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
                 };
             }
         }
+        issue_movable_buildings_attack(engine, ebid, true, ex, ey);
         push_click_indicator(engine, wx, wy, ClickIndicatorKind::Attack);
         engine.outgoing_events.push(EngineToReactEvent::PlaySound {
             sound: "attack_order".to_string(),
@@ -683,7 +686,7 @@ pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
         return;
     }
 
-    // 5. Di chuyển thông thường tới điểm bấm (dàn đội hình chiến thuật thông minh)
+    // 5. Di chuyển thông thường tới điểm bấm (dàn đội hình chiến thuật thông minh + công trình di động)
     let selected_pairs: Vec<(u32, UnitType)> = engine
         .selected_unit_ids
         .iter()
@@ -696,7 +699,9 @@ pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
         })
         .collect();
 
+    let mut any_ordered = false;
     if !selected_pairs.is_empty() {
+        any_ordered = true;
         let start_center = {
             let mut sum_x = 0.0;
             let mut sum_y = 0.0;
@@ -736,6 +741,13 @@ pub fn issue_right_click_order(engine: &mut GameEngine, wx: f32, wy: f32) {
                 };
             }
         }
+    }
+
+    if issue_movable_buildings_move(engine, wx, wy) {
+        any_ordered = true;
+    }
+
+    if any_ordered {
         push_click_indicator(engine, wx, wy, ClickIndicatorKind::Move);
         engine.outgoing_events.push(EngineToReactEvent::PlaySound {
             sound: "order".to_string(),

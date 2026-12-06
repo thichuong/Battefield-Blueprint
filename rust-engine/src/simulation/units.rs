@@ -1127,6 +1127,7 @@ pub fn cleanup_dead_units(engine: &mut GameEngine) {
             .selected_unit_ids
             .retain(|id| engine.units.iter().any(|u| u.id == *id));
         if engine.selected_unit_ids.len() != pre_selected {
+            engine.sync_movable_building_selection();
             engine.selection_dirty = true;
             engine.command_card_dirty = true;
         }

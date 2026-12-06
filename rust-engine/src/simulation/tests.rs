@@ -3101,3 +3101,208 @@ fn test_laser_artillery_resets_after_idle_over_0_2s() {
     assert_eq!(engine.projectiles[0].damage, 1.0);
     assert_eq!(engine.buildings[0].laser_stacks, 0);
 }
+
+#[test]
+fn test_box_select_mixed_warship_lazertank_and_units() {
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    engine.camera.x = 500.0;
+    engine.camera.y = 500.0;
+    engine.camera.zoom = 1.0;
+    engine.camera.viewport_w = 1280.0;
+    engine.camera.viewport_h = 720.0;
+
+    let ws = engine
+        .config
+        .create_building(1, Team::Player, BuildingType::Warship, 440.0, 480.0, true);
+    let lt = engine.config.create_building(
+        2,
+        Team::Player,
+        BuildingType::LaserArtillery,
+        520.0,
+        480.0,
+        true,
+    );
+    let cc = engine.config.create_building(
+        3,
+        Team::Player,
+        BuildingType::CommandCenter,
+        500.0,
+        500.0,
+        true,
+    );
+    engine.buildings.extend([ws, lt, cc]);
+
+    let r1 = engine
+        .config
+        .create_unit(10, Team::Player, UnitType::Rifleman, 460.0, 520.0);
+    let r2 = engine
+        .config
+        .create_unit(11, Team::Player, UnitType::Rifleman, 540.0, 520.0);
+    let st = engine
+        .config
+        .create_unit(12, Team::Player, UnitType::ShockTrooper, 480.0, 540.0);
+    engine.units.extend([r1, r2, st]);
+
+    // Kéo khung chọn bao quanh từ (400, 420) tới (600, 580) trên world
+    let (sx1, sy1) = (640.0 - 100.0, 360.0 - 80.0);
+    let (sx2, sy2) = (640.0 + 100.0, 360.0 + 80.0);
+    handle_mouse_down(&mut engine, 0, sx1, sy1);
+    handle_mouse_move(&mut engine, sx2, sy2);
+    handle_mouse_up(&mut engine, 0, sx2, sy2);
+
+    assert_eq!(engine.selected_unit_ids.len(), 3);
+    assert_eq!(engine.selected_movable_building_ids, vec![1, 2]);
+    assert_eq!(engine.selected_building_id, None);
+    assert!(is_multi_selection_panel(&engine));
+
+    let groups = collect_selection_groups(&engine);
+    assert_eq!(
+        groups,
+        vec![
+            SelectionGroupEntry {
+                kind: SelectionGroupKind::Building(BuildingType::Warship),
+                count: 1,
+            },
+            SelectionGroupEntry {
+                kind: SelectionGroupKind::Building(BuildingType::LaserArtillery),
+                count: 1,
+            },
+            SelectionGroupEntry {
+                kind: SelectionGroupKind::Unit(UnitType::ShockTrooper),
+                count: 1,
+            },
+            SelectionGroupEntry {
+                kind: SelectionGroupKind::Unit(UnitType::Rifleman),
+                count: 2,
+            },
+        ]
+    );
+
+    // Click chuột phải ra ngoài bản đồ -> Cả lính, Warship và LaserTank đều nhận lệnh MoveTo
+    handle_mouse_down(&mut engine, 2, 900.0, 200.0);
+    for u in &engine.units {
+        assert!(
+            matches!(u.order, UnitOrder::MoveTo { .. }),
+            "Unit {} must receive MoveTo, got {:?}",
+            u.id,
+            u.order
+        );
+    }
+    for b in engine
+        .buildings
+        .iter()
+        .filter(|b| b.building_type != BuildingType::CommandCenter)
+    {
+        assert!(
+            matches!(b.order, UnitOrder::MoveTo { .. }),
+            "Movable building {} must receive MoveTo, got {:?}",
+            b.id,
+            b.order
+        );
+    }
+
+    // Phím A + Click chuột trái -> Cả lính, Warship và LaserTank đều nhận lệnh AttackMove
+    handle_hotkeys(&mut engine, "KeyA");
+    assert!(engine.is_attack_move_mode);
+    handle_mouse_down(&mut engine, 0, 950.0, 220.0);
+    for u in &engine.units {
+        assert!(matches!(u.order, UnitOrder::AttackMove { .. }));
+    }
+    for b in engine
+        .buildings
+        .iter()
+        .filter(|b| b.building_type != BuildingType::CommandCenter)
+    {
+        assert!(matches!(b.order, UnitOrder::AttackMove { .. }));
+    }
+}
+
+#[test]
+fn test_selection_panel_left_and_right_click_filtering() {
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    engine.camera.viewport_w = 1280.0;
+    engine.camera.viewport_h = 720.0;
+
+    let ws = engine
+        .config
+        .create_building(1, Team::Player, BuildingType::Warship, 440.0, 480.0, true);
+    let lt = engine.config.create_building(
+        2,
+        Team::Player,
+        BuildingType::LaserArtillery,
+        520.0,
+        480.0,
+        true,
+    );
+    engine.buildings.extend([ws, lt]);
+
+    let r1 = engine
+        .config
+        .create_unit(10, Team::Player, UnitType::Rifleman, 460.0, 520.0);
+    let r2 = engine
+        .config
+        .create_unit(11, Team::Player, UnitType::Rifleman, 540.0, 520.0);
+    let st = engine
+        .config
+        .create_unit(12, Team::Player, UnitType::ShockTrooper, 480.0, 540.0);
+    engine.units.extend([r1, r2, st]);
+
+    engine.selected_unit_ids = vec![10, 11, 12];
+    engine.selected_movable_building_ids = vec![1, 2];
+    engine.selected_building_id = None;
+
+    let sel_min_x = (engine.camera.viewport_w - crate::config::SELECTION_PANEL_WIDTH) * 0.5;
+    let sel_min_y = engine.camera.viewport_h
+        - (crate::config::HUD_MARGIN + crate::config::SELECTION_PANEL_HEIGHT);
+
+    // 1. Click chuột phải vào thẻ Rifleman (index 3) -> bỏ chọn 2 Rifleman
+    let layout = selection_card_layout(4);
+    let (rx, ry, rw, rh) = selection_card_rect(&layout, 3);
+    handle_mouse_down(&mut engine, 2, sel_min_x + rx + rw * 0.5, sel_min_y + ry + rh * 0.5);
+    assert_eq!(engine.selected_unit_ids, vec![12]);
+    assert_eq!(engine.selected_movable_building_ids, vec![1, 2]);
+    assert_eq!(engine.selected_building_id, None);
+
+    // 2. Click chuột phải vào thẻ ShockTrooper (index 2) -> còn lại Warship + LaserArtillery
+    let layout = selection_card_layout(3);
+    let (rx, ry, rw, rh) = selection_card_rect(&layout, 2);
+    handle_mouse_down(&mut engine, 2, sel_min_x + rx + rw * 0.5, sel_min_y + ry + rh * 0.5);
+    assert!(engine.selected_unit_ids.is_empty());
+    assert_eq!(engine.selected_movable_building_ids, vec![1, 2]);
+    assert_eq!(engine.selected_building_id, None);
+
+    // 3. Click chuột phải vào thẻ Warship (index 0) -> còn lại duy nhất LaserArtillery (id 2)
+    let layout = selection_card_layout(2);
+    let (rx, ry, rw, rh) = selection_card_rect(&layout, 0);
+    handle_mouse_down(&mut engine, 2, sel_min_x + rx + rw * 0.5, sel_min_y + ry + rh * 0.5);
+    assert!(engine.selected_unit_ids.is_empty());
+    assert_eq!(engine.selected_movable_building_ids, vec![2]);
+    assert_eq!(engine.selected_building_id, Some(2));
+    assert!(!is_multi_selection_panel(&engine));
+
+    // 4. Chọn lại cả 5 rồi click chuột trái vào thẻ Rifleman (index 3) -> chỉ chọn riêng Rifleman
+    engine.selected_unit_ids = vec![10, 11, 12];
+    engine.selected_movable_building_ids = vec![1, 2];
+    engine.selected_building_id = None;
+    let layout = selection_card_layout(4);
+    let (rx, ry, rw, rh) = selection_card_rect(&layout, 3);
+    handle_mouse_down(&mut engine, 0, sel_min_x + rx + rw * 0.5, sel_min_y + ry + rh * 0.5);
+    assert_eq!(engine.selected_unit_ids, vec![10, 11]);
+    assert!(engine.selected_movable_building_ids.is_empty());
+    assert_eq!(engine.selected_building_id, None);
+
+    // 5. Chọn lại cả 5 rồi click chuột trái vào thẻ Warship (index 0) -> chỉ chọn riêng Warship
+    engine.selected_unit_ids = vec![10, 11, 12];
+    engine.selected_movable_building_ids = vec![1, 2];
+    engine.selected_building_id = None;
+    let layout = selection_card_layout(4);
+    let (rx, ry, rw, rh) = selection_card_rect(&layout, 0);
+    handle_mouse_down(&mut engine, 0, sel_min_x + rx + rw * 0.5, sel_min_y + ry + rh * 0.5);
+    assert!(engine.selected_unit_ids.is_empty());
+    assert_eq!(engine.selected_movable_building_ids, vec![1]);
+    assert_eq!(engine.selected_building_id, Some(1));
+}

@@ -1038,18 +1038,24 @@ pub fn cleanup_dead_buildings(engine: &mut GameEngine) {
 
     // Xóa nhà sập
     engine.buildings.retain(|b| b.hp > 0.0);
+    let pre_movable = engine.selected_movable_building_ids.len();
     if !engine.selected_movable_building_ids.is_empty() {
         engine
             .selected_movable_building_ids
             .retain(|id| engine.buildings.iter().any(|b| b.id == *id));
-    }
-    if let Some(bid) = engine.selected_building_id {
-        if !engine.buildings.iter().any(|b| b.id == bid) {
-            engine.selected_building_id = engine.selected_movable_building_ids.first().copied();
+        if engine.selected_movable_building_ids.len() != pre_movable {
             engine.selection_dirty = true;
             engine.command_card_dirty = true;
         }
     }
+    if let Some(bid) = engine.selected_building_id {
+        if !engine.buildings.iter().any(|b| b.id == bid) {
+            engine.selected_building_id = None;
+            engine.selection_dirty = true;
+            engine.command_card_dirty = true;
+        }
+    }
+    engine.sync_movable_building_selection();
     engine.spatial_grid.invalidate();
 }
 

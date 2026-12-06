@@ -96,13 +96,14 @@ pub fn check_bevy_hud_click(engine: &mut GameEngine, sx: f32, sy: f32) -> bool {
         return true;
     }
 
-    // 4. Selection Info Panel Canvas (đáy giữa màn hình): chặn click xuyên qua bản đồ nếu đang hiển thị
+    // 4. Selection Info Panel Canvas (đáy giữa màn hình): nhận click vào thẻ đơn vị & chặn xuyên qua bản đồ
     if engine.has_selection_info_content() {
         let sel_min_x = (vw - SELECTION_PANEL_WIDTH) * 0.5;
         let sel_max_x = (vw + SELECTION_PANEL_WIDTH) * 0.5;
         let sel_min_y = vh - (HUD_MARGIN + SELECTION_PANEL_HEIGHT);
         let sel_max_y = vh - HUD_MARGIN;
         if (sel_min_x..=sel_max_x).contains(&sx) && (sel_min_y..=sel_max_y).contains(&sy) {
+            handle_selection_panel_left_click(engine, sx - sel_min_x, sy - sel_min_y);
             return true;
         }
     }
@@ -348,6 +349,248 @@ pub fn try_cancel_unit(engine: &mut GameEngine, bid: u32, u_type: UnitType) {
             lifetime: 0.0,
             max_lifetime: 1.2,
         });
+        engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+            sound: "click".to_string(),
+        });
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectionGroupKind {
+    Building(BuildingType),
+    Unit(UnitType),
+}
+
+impl SelectionGroupKind {
+    fn sort_order(self) -> usize {
+        match self {
+            SelectionGroupKind::Building(BuildingType::Warship) => 0,
+            SelectionGroupKind::Building(BuildingType::LaserArtillery) => 1,
+            SelectionGroupKind::Building(other) => 2 + (other as usize),
+            SelectionGroupKind::Unit(UnitType::Engineer) => 1000,
+            SelectionGroupKind::Unit(ut) => 100 + (ut as usize),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SelectionGroupEntry {
+    pub kind: SelectionGroupKind,
+    pub count: usize,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SelectionCardLayout {
+    pub cols: usize,
+    pub rows: usize,
+    pub grid_x: f32,
+    pub grid_y: f32,
+    pub card_w: f32,
+    pub card_h: f32,
+    pub gap_x: f32,
+    pub gap_y: f32,
+}
+
+#[inline]
+pub fn is_multi_selection_panel(engine: &GameEngine) -> bool {
+    engine.selected_unit_ids.len() + engine.selected_movable_building_ids.len() > 1
+}
+
+pub fn collect_selection_groups(engine: &GameEngine) -> Vec<SelectionGroupEntry> {
+    let mut entries: Vec<SelectionGroupEntry> = Vec::new();
+
+    for &bid in &engine.selected_movable_building_ids {
+        if let Some(b) = engine.get_building_by_id(bid) {
+            let kind = SelectionGroupKind::Building(b.building_type);
+            if let Some(existing) = entries.iter_mut().find(|e| e.kind == kind) {
+                existing.count += 1;
+            } else {
+                entries.push(SelectionGroupEntry { kind, count: 1 });
+            }
+        }
+    }
+
+    for &uid in &engine.selected_unit_ids {
+        if let Some(u) = engine.get_unit_by_id(uid) {
+            let kind = SelectionGroupKind::Unit(u.unit_type);
+            if let Some(existing) = entries.iter_mut().find(|e| e.kind == kind) {
+                existing.count += 1;
+            } else {
+                entries.push(SelectionGroupEntry { kind, count: 1 });
+            }
+        }
+    }
+
+    entries.sort_by_key(|e| e.kind.sort_order());
+    entries
+}
+
+pub fn selection_card_layout(group_count: usize) -> SelectionCardLayout {
+    let grid_x = 12.0;
+    let grid_y = 30.0;
+    let grid_w = SELECTION_PANEL_WIDTH - 24.0;
+    let grid_h = 120.0;
+
+    if group_count <= 12 {
+        let cols = 6;
+        let rows = 2;
+        let gap_x = 6.0;
+        let gap_y = 6.0;
+        let card_w = (grid_w - ((cols - 1) as f32) * gap_x) / (cols as f32);
+        let card_h = (grid_h - ((rows - 1) as f32) * gap_y) / (rows as f32);
+        SelectionCardLayout {
+            cols,
+            rows,
+            grid_x,
+            grid_y,
+            card_w,
+            card_h,
+            gap_x,
+            gap_y,
+        }
+    } else {
+        let cols = 7;
+        let rows = 3;
+        let gap_x = 5.0;
+        let gap_y = 4.0;
+        let card_w = (grid_w - ((cols - 1) as f32) * gap_x) / (cols as f32);
+        let card_h = (grid_h - ((rows - 1) as f32) * gap_y) / (rows as f32);
+        SelectionCardLayout {
+            cols,
+            rows,
+            grid_x,
+            grid_y,
+            card_w,
+            card_h,
+            gap_x,
+            gap_y,
+        }
+    }
+}
+
+#[inline]
+pub fn selection_card_rect(layout: &SelectionCardLayout, idx: usize) -> (f32, f32, f32, f32) {
+    let col = idx % layout.cols;
+    let row = idx / layout.cols;
+    let x = layout.grid_x + (col as f32) * (layout.card_w + layout.gap_x);
+    let y = layout.grid_y + (row as f32) * (layout.card_h + layout.gap_y);
+    (x, y, layout.card_w, layout.card_h)
+}
+
+pub fn hit_test_selection_card(
+    engine: &GameEngine,
+    rel_x: f32,
+    rel_y: f32,
+) -> Option<(usize, SelectionGroupEntry)> {
+    if !is_multi_selection_panel(engine) {
+        return None;
+    }
+    let groups = collect_selection_groups(engine);
+    let layout = selection_card_layout(groups.len());
+    let max_slots = layout.cols * layout.rows;
+    for (idx, &entry) in groups.iter().take(max_slots).enumerate() {
+        let (cx, cy, cw, ch) = selection_card_rect(&layout, idx);
+        if (cx..=cx + cw).contains(&rel_x) && (cy..=cy + ch).contains(&rel_y) {
+            return Some((idx, entry));
+        }
+    }
+    None
+}
+
+pub fn select_only_selection_group(engine: &mut GameEngine, kind: SelectionGroupKind) {
+    match kind {
+        SelectionGroupKind::Unit(u_type) => {
+            engine.selected_movable_building_ids.clear();
+            engine.selected_building_id = None;
+            engine.selected_unit_ids.retain(|uid| {
+                engine
+                    .units
+                    .iter()
+                    .find(|u| u.id == *uid)
+                    .map(|u| u.unit_type == u_type)
+                    .unwrap_or(false)
+            });
+        }
+        SelectionGroupKind::Building(b_type) => {
+            engine.selected_unit_ids.clear();
+            engine.selected_movable_building_ids.retain(|bid| {
+                engine
+                    .buildings
+                    .iter()
+                    .find(|b| b.id == *bid)
+                    .map(|b| b.building_type == b_type)
+                    .unwrap_or(false)
+            });
+            engine.selected_building_id = None;
+            engine.sync_movable_building_selection();
+        }
+    }
+}
+
+pub fn deselect_selection_group(engine: &mut GameEngine, kind: SelectionGroupKind) {
+    match kind {
+        SelectionGroupKind::Unit(u_type) => {
+            engine.selected_unit_ids.retain(|uid| {
+                engine
+                    .units
+                    .iter()
+                    .find(|u| u.id == *uid)
+                    .map(|u| u.unit_type != u_type)
+                    .unwrap_or(false)
+            });
+        }
+        SelectionGroupKind::Building(b_type) => {
+            engine.selected_movable_building_ids.retain(|bid| {
+                engine
+                    .buildings
+                    .iter()
+                    .find(|b| b.id == *bid)
+                    .map(|b| b.building_type != b_type)
+                    .unwrap_or(false)
+            });
+        }
+    }
+    engine.sync_movable_building_selection();
+}
+
+pub fn update_selection_panel_hover(engine: &mut GameEngine, sx: f32, sy: f32) {
+    if !is_multi_selection_panel(engine) {
+        engine.hovered_selection_slot = None;
+        return;
+    }
+    let vw = engine.camera.viewport_w;
+    let vh = engine.camera.viewport_h;
+    let sel_min_x = (vw - SELECTION_PANEL_WIDTH) * 0.5;
+    let sel_max_x = (vw + SELECTION_PANEL_WIDTH) * 0.5;
+    let sel_min_y = vh - (HUD_MARGIN + SELECTION_PANEL_HEIGHT);
+    let sel_max_y = vh - HUD_MARGIN;
+
+    if (sel_min_x..=sel_max_x).contains(&sx) && (sel_min_y..=sel_max_y).contains(&sy) {
+        engine.hovered_selection_slot =
+            hit_test_selection_card(engine, sx - sel_min_x, sy - sel_min_y).map(|(idx, _)| idx);
+    } else {
+        engine.hovered_selection_slot = None;
+    }
+}
+
+pub fn handle_selection_panel_left_click(engine: &mut GameEngine, rel_x: f32, rel_y: f32) {
+    if let Some((_, entry)) = hit_test_selection_card(engine, rel_x, rel_y) {
+        select_only_selection_group(engine, entry.kind);
+        update_selection_panel_hover(engine, engine.mouse_screen_x, engine.mouse_screen_y);
+        engine.selection_dirty = true;
+        engine.command_card_dirty = true;
+        engine.outgoing_events.push(EngineToReactEvent::PlaySound {
+            sound: "click".to_string(),
+        });
+    }
+}
+
+pub fn handle_selection_panel_right_click(engine: &mut GameEngine, rel_x: f32, rel_y: f32) {
+    if let Some((_, entry)) = hit_test_selection_card(engine, rel_x, rel_y) {
+        deselect_selection_group(engine, entry.kind);
+        update_selection_panel_hover(engine, engine.mouse_screen_x, engine.mouse_screen_y);
+        engine.selection_dirty = true;
+        engine.command_card_dirty = true;
         engine.outgoing_events.push(EngineToReactEvent::PlaySound {
             sound: "click".to_string(),
         });
