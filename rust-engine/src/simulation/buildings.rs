@@ -308,6 +308,7 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
             b_order_orig,
             b_laser_target_orig,
             b_laser_stacks_orig,
+            b_laser_idle_timer_orig,
             b_cooldown_orig,
             b_last_atk_orig,
         ) = {
@@ -321,6 +322,7 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                 b.order,
                 b.laser_target_id,
                 b.laser_stacks,
+                b.laser_idle_timer,
                 b.current_cooldown,
                 b.last_attack_pos,
             )
@@ -372,52 +374,24 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
         let mut next_order = b_order_orig;
         let mut next_laser_target = b_laser_target_orig;
         let mut next_laser_stacks = b_laser_stacks_orig;
+        let mut next_laser_idle_timer = b_laser_idle_timer_orig;
         let mut next_cooldown = b_cooldown_orig;
         let mut next_last_atk = b_last_atk_orig;
 
         // Xử lý khóa mục tiêu LaserArtillery (giống hệt LaserMarksman)
         if b_type == BuildingType::LaserArtillery {
-            let mut lock_valid = false;
-            if let Some((lid, lis_b)) = next_laser_target {
-                if let Some((tx, ty, tr)) = get_hostile_target_info(lid, lis_b) {
-                    let dist = ((tx - b_x).powi(2) + (ty - b_y).powi(2)).sqrt();
-                    if (dist - tr).max(0.0) <= range {
-                        lock_valid = true;
-                    }
-                }
-            }
-            if lock_valid {
-                let (lid, lis_b) = next_laser_target.unwrap();
-                match next_order {
-                    UnitOrder::MoveTo { .. } => {
-                        next_last_atk = None;
-                    }
-                    UnitOrder::AttackTarget {
-                        target_id,
-                        is_building,
-                    } if (target_id, is_building) != (lid, lis_b) => {
-                        next_laser_target = Some((target_id, is_building));
-                        next_laser_stacks = 0;
-                        next_last_atk = None;
-                        next_cooldown = next_cooldown.max(1.0);
-                        next_order = UnitOrder::AttackTarget {
-                            target_id,
-                            is_building,
-                        };
-                    }
-                    _ => {
-                        next_order = UnitOrder::AttackTarget {
-                            target_id: lid,
-                            is_building: lis_b,
-                        };
-                    }
-                }
-            } else if next_laser_target.is_some() {
-                next_laser_target = None;
-                next_laser_stacks = 0;
-                next_last_atk = None;
-                next_cooldown = next_cooldown.max(1.0);
-            }
+            crate::simulation::combat::sync_laser_target_lock(
+                &mut next_order,
+                &mut next_laser_target,
+                &mut next_laser_stacks,
+                &mut next_laser_idle_timer,
+                &mut next_cooldown,
+                &mut next_last_atk,
+                b_x,
+                b_y,
+                range,
+                get_hostile_target_info,
+            );
         }
 
         // Chuẩn bị dữ liệu mục tiêu cho công trình di động hoặc tháp pháo tĩnh
@@ -505,6 +479,7 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
         b.order = next_order;
         b.laser_target_id = next_laser_target;
         b.laser_stacks = next_laser_stacks;
+        b.laser_idle_timer = next_laser_idle_timer;
         b.current_cooldown = next_cooldown;
         b.last_attack_pos = next_last_atk;
         if let Some((wx, wy)) = warship_dest {
@@ -652,6 +627,8 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                 }
             }
 
+            let prev_cooldown = b.current_cooldown;
+            let mut laser_attacking_this_tick = false;
             if b.current_cooldown > 0.0 {
                 b.current_cooldown -= dt;
             }
@@ -724,6 +701,7 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                                 if b_type == BuildingType::LaserArtillery {
                                     if b.last_attack_pos.is_some() {
                                         b.last_attack_pos = Some((hit_x, hit_y));
+                                        laser_attacking_this_tick = true;
                                     }
                                 } else {
                                     b.last_attack_pos = Some((hit_x, hit_y));
@@ -737,17 +715,18 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                                     b.current_cooldown = if has_overload { base_cd * 0.6 } else { base_cd };
 
                                     if b_type == BuildingType::LaserArtillery {
-                                        // Xe pháo laser: tia laser tích stack giống LaserMarksman
-                                        let current_target = (tid, tis_b);
-                                        let is_same_target = b.laser_target_id == Some(current_target);
-                                        if is_same_target && b.last_attack_pos.is_some() {
-                                            b.laser_stacks += 1;
-                                        } else {
-                                            b.laser_target_id = Some(current_target);
-                                            b.laser_stacks = 0;
-                                        }
-                                        let dmg = 1.0 + (b.laser_stacks as f32) * 2.0;
-                                        b.last_attack_pos = Some((hit_x, hit_y));
+                                        // Xe pháo laser: tia laser tích stack giống LaserMarksman, tự reset nếu không bắn quá 0.2s
+                                        let dmg = crate::simulation::combat::fire_ramping_laser(
+                                            &mut b.laser_target_id,
+                                            &mut b.laser_stacks,
+                                            &mut b.laser_idle_timer,
+                                            &mut b.last_attack_pos,
+                                            (tid, tis_b),
+                                            (hit_x, hit_y),
+                                            prev_cooldown,
+                                            dt,
+                                        );
+                                        laser_attacking_this_tick = true;
                                         new_turret_projectiles.push(Projectile {
                                             id: 0,
                                             team: b.team,
@@ -920,6 +899,17 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                 } else {
                     b.last_attack_pos = None;
                 }
+            }
+
+            if b_type == BuildingType::LaserArtillery {
+                crate::simulation::combat::update_laser_idle_reset(
+                    &mut b.laser_target_id,
+                    &mut b.laser_stacks,
+                    &mut b.laser_idle_timer,
+                    &mut b.last_attack_pos,
+                    laser_attacking_this_tick,
+                    dt,
+                );
             }
         }
     }

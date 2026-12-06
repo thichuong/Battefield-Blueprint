@@ -147,6 +147,7 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
             u_x,
             u_y,
             mut u_laser_stacks,
+            mut u_laser_idle_timer,
             mut u_cooldown,
             mut u_last_attack_pos,
         ) = {
@@ -160,6 +161,7 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                 u.x,
                 u.y,
                 u.laser_stacks,
+                u.laser_idle_timer,
                 u.current_cooldown,
                 u.last_attack_pos,
             )
@@ -198,59 +200,18 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
         };
 
         if u_type == UnitType::LaserMarksman {
-            // LaserMarksman: Quản lý khóa mục tiêu (Target Lock)
-            let mut lock_valid = false;
-            if let Some((lid, lis_b)) = u_laser_target {
-                if let Some((tx, ty, tr)) = get_target_info(lid, lis_b) {
-                    let dx = tx - u_x;
-                    let dy = ty - u_y;
-                    let dist = (dx * dx + dy * dy).sqrt();
-                    let effective_dist = (dist - tr).max(0.0);
-                    if effective_dist <= u_range {
-                        lock_valid = true;
-                    }
-                }
-            }
-
-            if lock_valid {
-                let (lid, lis_b) = u_laser_target.unwrap();
-                match u_order {
-                    UnitOrder::MoveTo { .. } => {
-                        // Người chơi chủ động ra lệnh di chuyển (rút lui), tạm ngắt tia laser
-                        u_last_attack_pos = None;
-                    }
-                    UnitOrder::AttackTarget {
-                        target_id,
-                        is_building,
-                    } if (target_id, is_building) != (lid, lis_b) => {
-                        // Người chơi chủ động đổi sang tấn công mục tiêu khác: làm nguội 1s mới bắn được
-                        u_laser_target = Some((target_id, is_building));
-                        u_laser_stacks = 0;
-                        u_last_attack_pos = None;
-                        u_cooldown = u_cooldown.max(1.0);
-                        u_order = UnitOrder::AttackTarget {
-                            target_id,
-                            is_building,
-                        };
-                    }
-                    _ => {
-                        // Mục tiêu còn sống và trong tầm bắn: KHÔNG đổi mục tiêu!
-                        // Khóa chặt trạng thái AttackTarget vào mục tiêu này để tối ưu sát thương
-                        u_order = UnitOrder::AttackTarget {
-                            target_id: lid,
-                            is_building: lis_b,
-                        };
-                    }
-                }
-            } else {
-                // Mục tiêu cũ bị tiêu diệt hoặc ra khỏi tầm bắn -> Hủy khóa mục tiêu, làm nguội 1s khi đổi mục tiêu
-                if u_laser_target.is_some() {
-                    u_laser_target = None;
-                    u_laser_stacks = 0;
-                    u_last_attack_pos = None;
-                    u_cooldown = u_cooldown.max(1.0);
-                }
-            }
+            crate::simulation::combat::sync_laser_target_lock(
+                &mut u_order,
+                &mut u_laser_target,
+                &mut u_laser_stacks,
+                &mut u_laser_idle_timer,
+                &mut u_cooldown,
+                &mut u_last_attack_pos,
+                u_x,
+                u_y,
+                u_range,
+                get_target_info,
+            );
         }
 
         // Lấy thông tin mục tiêu AttackTarget hoặc Build nhanh O(1) qua spatial_grid
@@ -287,9 +248,12 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
         unit.order = u_order;
         unit.laser_target_id = u_laser_target;
         unit.laser_stacks = u_laser_stacks;
+        unit.laser_idle_timer = u_laser_idle_timer;
         unit.current_cooldown = u_cooldown;
         unit.last_attack_pos = u_last_attack_pos;
 
+        let prev_cooldown = unit.current_cooldown;
+        let mut laser_attacking_this_tick = false;
         if unit.current_cooldown > 0.0 {
             unit.current_cooldown -= dt;
         }
@@ -699,6 +663,7 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
                         if unit.unit_type == UnitType::LaserMarksman {
                             if unit.last_attack_pos.is_some() {
                                 unit.last_attack_pos = Some((hit_x, hit_y));
+                                laser_attacking_this_tick = true;
                             }
                         } else {
                             unit.last_attack_pos = Some((hit_x, hit_y));
@@ -770,19 +735,18 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
 
                                 if unit.unit_type == UnitType::LaserMarksman {
                                     // LaserMarksman: Tăng sát thương theo thời gian trên cùng mục tiêu
-                                    // Sát thương khởi đầu là 1, mỗi lần tăng 2
-                                    let current_target = (target_id, is_building);
-                                    let is_same_target =
-                                        unit.laser_target_id == Some(current_target);
-
-                                    if is_same_target && unit.last_attack_pos.is_some() {
-                                        unit.laser_stacks += 1;
-                                    } else {
-                                        unit.laser_target_id = Some(current_target);
-                                        unit.laser_stacks = 0;
-                                    }
-                                    dmg = 1.0 + (unit.laser_stacks as f32) * 2.0;
-                                    unit.last_attack_pos = Some((hit_x, hit_y));
+                                    // Sát thương khởi đầu là 1, mỗi lần tăng 2; tự reset nếu không bắn quá 0.2s
+                                    dmg = crate::simulation::combat::fire_ramping_laser(
+                                        &mut unit.laser_target_id,
+                                        &mut unit.laser_stacks,
+                                        &mut unit.laser_idle_timer,
+                                        &mut unit.last_attack_pos,
+                                        (target_id, is_building),
+                                        (hit_x, hit_y),
+                                        prev_cooldown,
+                                        dt,
+                                    );
+                                    laser_attacking_this_tick = true;
                                 } else if unit.unit_type.is_swordmaster() {
                                     // Tiêu hao 1 phi kiếm (uy lực đã cấu hình theo từng binh chủng tu vi)
                                     unit.flying_swords = unit.flying_swords.saturating_sub(1);
@@ -980,6 +944,17 @@ pub fn update_units(engine: &mut GameEngine, dt: f32) {
             }
         }
         } // end if !is_channeling
+
+        if unit.unit_type == UnitType::LaserMarksman {
+            crate::simulation::combat::update_laser_idle_reset(
+                &mut unit.laser_target_id,
+                &mut unit.laser_stacks,
+                &mut unit.laser_idle_timer,
+                &mut unit.last_attack_pos,
+                laser_attacking_this_tick,
+                dt,
+            );
+        }
 
         // Siêu Titan: gây chấn động gây sát thương lên kẻ địch xung quanh khi di chuyển
         if unit.unit_type == UnitType::SuperTitan && next_anim_state == UnitAnimState::Moving {

@@ -2,6 +2,125 @@ use crate::components::*;
 use crate::resources::SpecializationPath;
 use crate::GameEngine;
 
+/// Ngưỡng thời gian không tấn công tối đa trước khi các đơn vị dùng tia laser tự reset.
+pub const LASER_IDLE_RESET_THRESHOLD: f32 = 0.2001;
+
+/// Đồng bộ khóa mục tiêu (Target Lock) cho các đơn vị/công trình bắn tia laser tích stack.
+pub(crate) fn sync_laser_target_lock<F>(
+    order: &mut UnitOrder,
+    laser_target: &mut Option<(u32, bool)>,
+    laser_stacks: &mut u32,
+    laser_idle_timer: &mut f32,
+    cooldown: &mut f32,
+    last_attack_pos: &mut Option<(f32, f32)>,
+    origin_x: f32,
+    origin_y: f32,
+    range: f32,
+    get_target_info: F,
+) where
+    F: Fn(u32, bool) -> Option<(f32, f32, f32)>,
+{
+    let mut lock_valid = false;
+    if let Some((lid, lis_b)) = *laser_target {
+        if let Some((tx, ty, tr)) = get_target_info(lid, lis_b) {
+            let dx = tx - origin_x;
+            let dy = ty - origin_y;
+            let dist = (dx * dx + dy * dy).sqrt();
+            if (dist - tr).max(0.0) <= range {
+                lock_valid = true;
+            }
+        }
+    }
+
+    if lock_valid {
+        let (lid, lis_b) = laser_target.unwrap();
+        match *order {
+            UnitOrder::MoveTo { .. } => {
+                // Chủ động di chuyển (rút lui): tạm ngắt tia laser hiển thị
+                *last_attack_pos = None;
+            }
+            UnitOrder::AttackTarget {
+                target_id,
+                is_building,
+            } if (target_id, is_building) != (lid, lis_b) => {
+                // Chủ động đổi sang mục tiêu khác: làm nguội 1s mới bắn được
+                *laser_target = None;
+                *laser_stacks = 0;
+                *laser_idle_timer = 0.0;
+                *last_attack_pos = None;
+                *cooldown = (*cooldown).max(1.0);
+            }
+            _ => {
+                // Mục tiêu còn sống và trong tầm bắn: giữ nguyên khóa mục tiêu
+                *order = UnitOrder::AttackTarget {
+                    target_id: lid,
+                    is_building: lis_b,
+                };
+            }
+        }
+    } else if laser_target.is_some() {
+        // Mục tiêu cũ bị tiêu diệt hoặc ra khỏi tầm bắn -> hủy khóa mục tiêu, làm nguội 1s
+        *laser_target = None;
+        *laser_stacks = 0;
+        *laser_idle_timer = 0.0;
+        *last_attack_pos = None;
+        *cooldown = (*cooldown).max(1.0);
+    }
+}
+
+/// Bắn tia laser tích stack và tính sát thương hiện tại; tự reset nếu đã gián đoạn quá 0.2s.
+pub(crate) fn fire_ramping_laser(
+    laser_target: &mut Option<(u32, bool)>,
+    laser_stacks: &mut u32,
+    laser_idle_timer: &mut f32,
+    last_attack_pos: &mut Option<(f32, f32)>,
+    target: (u32, bool),
+    hit_pos: (f32, f32),
+    prev_cooldown: f32,
+    dt: f32,
+) -> f32 {
+    let within_grace = if last_attack_pos.is_some() {
+        true
+    } else {
+        let gap = *laser_idle_timer + if prev_cooldown > 1e-5 { prev_cooldown } else { dt };
+        gap <= LASER_IDLE_RESET_THRESHOLD
+    };
+    let is_same_target = *laser_target == Some(target) && within_grace;
+    if is_same_target {
+        *laser_stacks += 1;
+    } else {
+        *laser_target = Some(target);
+        *laser_stacks = 0;
+    }
+    *last_attack_pos = Some(hit_pos);
+    *laser_idle_timer = 0.0;
+    1.0 + (*laser_stacks as f32) * 2.0
+}
+
+/// Cập nhật bộ đếm thời gian không tấn công; nếu vượt quá 0.2s thì tự reset hoàn toàn trạng thái laser.
+pub(crate) fn update_laser_idle_reset(
+    laser_target: &mut Option<(u32, bool)>,
+    laser_stacks: &mut u32,
+    laser_idle_timer: &mut f32,
+    last_attack_pos: &mut Option<(f32, f32)>,
+    is_attacking_this_tick: bool,
+    dt: f32,
+) {
+    if is_attacking_this_tick {
+        *laser_idle_timer = 0.0;
+    } else if laser_target.is_some() || *laser_stacks > 0 || last_attack_pos.is_some() {
+        *laser_idle_timer += dt;
+        if *laser_idle_timer > LASER_IDLE_RESET_THRESHOLD {
+            *laser_target = None;
+            *laser_stacks = 0;
+            *last_attack_pos = None;
+            *laser_idle_timer = 0.0;
+        }
+    } else {
+        *laser_idle_timer = 0.0;
+    }
+}
+
 pub fn calculate_effective_damage(raw_dmg: f32, dmg_type: DamageType, res: &Resistances) -> f32 {
     let r = match dmg_type {
         DamageType::Physical => res.physical,

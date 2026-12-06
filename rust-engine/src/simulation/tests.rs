@@ -2960,3 +2960,144 @@ fn test_right_click_sets_rally_only_for_producers_and_emits_click_indicators() {
         Some(ClickIndicatorKind::Build)
     );
 }
+
+#[test]
+fn test_laser_marksman_resets_after_idle_over_0_2s() {
+    let cfg = crate::config::GameConfig::default();
+    let mut engine = crate::GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    engine.projectiles.clear();
+
+    let mut laser = cfg.create_unit(1, Team::Player, UnitType::LaserMarksman, 100.0, 100.0);
+    let mut target = cfg.create_unit(2, Team::Enemy, UnitType::BehemothTitan, 160.0, 100.0);
+    target.hp = 2000.0;
+    target.max_hp = 2000.0;
+
+    laser.order = UnitOrder::AttackTarget {
+        target_id: 2,
+        is_building: false,
+    };
+    engine.units.push(laser);
+    engine.units.push(target);
+
+    // 1. Bắn liên tục ở 60Hz trong 0.5s (30 ticks) -> phải tích được stack và không bị reset nhầm
+    for _ in 0..30 {
+        update_units(&mut engine, 1.0 / 60.0);
+        engine.projectiles.clear();
+    }
+    assert!(
+        engine.units[0].laser_stacks >= 2,
+        "LaserMarksman bắn liên tục 60Hz phải tích stack (got {})",
+        engine.units[0].laser_stacks
+    );
+    let stacks_before_pause = engine.units[0].laser_stacks;
+
+    // 2. Di chuyển ngắn <= 0.2s (0.10s) rồi bắn tiếp cùng mục tiêu -> giữ nguyên stack và tiếp tục tăng
+    engine.units[0].order = UnitOrder::MoveTo { x: 110.0, y: 100.0 };
+    for _ in 0..2 {
+        update_units(&mut engine, 0.05);
+    }
+    assert_eq!(engine.units[0].laser_target_id, Some((2, false)));
+    assert_eq!(engine.units[0].laser_stacks, stacks_before_pause);
+
+    engine.units[0].order = UnitOrder::AttackTarget {
+        target_id: 2,
+        is_building: false,
+    };
+    for _ in 0..4 {
+        update_units(&mut engine, 0.05);
+        if !engine.projectiles.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(engine.projectiles.len(), 1);
+    assert_eq!(engine.units[0].laser_stacks, stacks_before_pause + 1);
+    engine.projectiles.clear();
+
+    // 3. Không tấn công quá 0.2s (0.25s MoveTo lùi ra xa) -> tự reset hoàn toàn laser
+    engine.units[0].order = UnitOrder::MoveTo { x: 0.0, y: 100.0 };
+    for _ in 0..4 {
+        update_units(&mut engine, 0.05);
+    }
+    // Ở đúng mốc 0.20s vẫn chưa vượt quá 0.2s
+    assert_eq!(engine.units[0].laser_target_id, Some((2, false)));
+    assert!(engine.units[0].laser_stacks > 0);
+
+    // Sang mốc 0.25s (> 0.2s) -> phải tự reset
+    update_units(&mut engine, 0.05);
+    assert_eq!(engine.units[0].laser_target_id, None);
+    assert_eq!(engine.units[0].laser_stacks, 0);
+    assert_eq!(engine.units[0].last_attack_pos, None);
+    assert_eq!(engine.units[0].laser_idle_timer, 0.0);
+
+    // 4. Bắn lại mục tiêu sau khi reset -> không bị phạt cooldown 1s và sát thương khởi đầu lại là 1.0
+    engine.units[0].order = UnitOrder::AttackTarget {
+        target_id: 2,
+        is_building: false,
+    };
+    update_units(&mut engine, 0.05);
+    assert_eq!(engine.projectiles.len(), 1);
+    assert_eq!(engine.projectiles[0].damage, 1.0);
+    assert_eq!(engine.units[0].laser_stacks, 0);
+}
+
+#[test]
+fn test_laser_artillery_resets_after_idle_over_0_2s() {
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    engine.projectiles.clear();
+
+    let mut tank = engine.config.create_building(
+        1,
+        Team::Player,
+        BuildingType::LaserArtillery,
+        500.0,
+        500.0,
+        true,
+    );
+    tank.order = UnitOrder::AttackTarget {
+        target_id: 2,
+        is_building: false,
+    };
+    engine.buildings.push(tank);
+
+    let mut enemy = engine
+        .config
+        .create_unit(2, Team::Enemy, UnitType::BehemothTitan, 620.0, 500.0);
+    enemy.hp = 2000.0;
+    enemy.max_hp = 2000.0;
+    engine.units.push(enemy);
+
+    // 1. Bắn liên tục ở 60Hz trong 0.5s -> tích stack bình thường
+    for _ in 0..30 {
+        update_buildings(&mut engine, 1.0 / 60.0);
+        engine.projectiles.clear();
+    }
+    assert!(
+        engine.buildings[0].laser_stacks >= 2,
+        "LaserArtillery bắn liên tục 60Hz phải tích stack (got {})",
+        engine.buildings[0].laser_stacks
+    );
+
+    // 2. Di chuyển (không tấn công) quá 0.2s (0.25s) -> tự reset laser
+    engine.buildings[0].order = UnitOrder::MoveTo { x: 520.0, y: 500.0 };
+    for _ in 0..5 {
+        update_buildings(&mut engine, 0.05);
+    }
+    assert_eq!(engine.buildings[0].laser_target_id, None);
+    assert_eq!(engine.buildings[0].laser_stacks, 0);
+    assert_eq!(engine.buildings[0].last_attack_pos, None);
+    assert_eq!(engine.buildings[0].laser_idle_timer, 0.0);
+
+    // 3. Tấn công lại -> sát thương khởi đầu lại là 1.0, stack = 0
+    engine.buildings[0].order = UnitOrder::AttackTarget {
+        target_id: 2,
+        is_building: false,
+    };
+    update_buildings(&mut engine, 0.05);
+    assert_eq!(engine.projectiles.len(), 1);
+    assert_eq!(engine.projectiles[0].damage, 1.0);
+    assert_eq!(engine.buildings[0].laser_stacks, 0);
+}

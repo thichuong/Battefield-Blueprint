@@ -246,6 +246,7 @@ impl GameConfig {
             shield_timer: 0.0,
             laser_target_id: None,
             laser_stacks: 0,
+            laser_idle_timer: 0.0,
             flying_swords,
             sword_regen_timer: 0.0,
             attack_anim_timer: 0.0,
@@ -329,6 +330,7 @@ impl GameConfig {
             shield_timer: 0.0,
             laser_target_id: None,
             laser_stacks: 0,
+            laser_idle_timer: 0.0,
             last_attack_pos: None,
             spawn_timer: 0.0,
         }

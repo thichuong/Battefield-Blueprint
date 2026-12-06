@@ -477,6 +477,8 @@ pub struct Unit {
     #[serde(default)]
     pub laser_stacks: u32,
     #[serde(default)]
+    pub laser_idle_timer: f32,
+    #[serde(default)]
     pub flying_swords: u32,
     #[serde(default)]
     pub sword_regen_timer: f32,
@@ -551,6 +553,8 @@ pub struct Building {
     pub laser_target_id: Option<(u32, bool)>,
     #[serde(default)]
     pub laser_stacks: u32,
+    #[serde(default)]
+    pub laser_idle_timer: f32,
     #[serde(default)]
     pub last_attack_pos: Option<(f32, f32)>,
     #[serde(default)]
