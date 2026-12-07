@@ -426,6 +426,74 @@ impl WgpuRenderer {
                 [1.0, 1.0, 1.0, alpha_col],
                 0.0,
             );
+
+            // Nhãn hiển thị trữ lượng tài nguyên còn lại trong mỏ
+            let amount_int = m.amount.max(0.0).round() as u32;
+            let mut digits = [0u8; 10];
+            let mut len = 0usize;
+            let mut v = amount_int;
+            if v == 0 {
+                digits[0] = 0;
+                len = 1;
+            } else {
+                while v > 0 && len < 10 {
+                    digits[len] = (v % 10) as u8;
+                    v /= 10;
+                    len += 1;
+                }
+                digits[..len].reverse();
+            }
+
+            let digit_w = 8.2;
+            let digit_h = 11.8;
+            let digit_step = 6.2;
+            let icon_sz = 10.5;
+            let icon_gap = 1.5;
+            let content_w = (len as f32) * digit_step + icon_gap + icon_sz;
+            let label_y = m.y + 21.0;
+
+            self.sprite_batch.push_rect(
+                [m.x, label_y],
+                [content_w + 8.0, 14.0],
+                [0.012, 0.051, 0.102, 0.78 * alpha_col],
+                white_uv,
+            );
+            self.sprite_batch.push_stroke_rect(
+                [m.x, label_y],
+                [content_w + 8.0, 14.0],
+                0.8,
+                [0.22, 0.74, 0.97, 0.35 * alpha_col],
+                white_uv,
+            );
+
+            let text_col = if amount_int < 500 {
+                [0.98, 0.75, 0.14, alpha_col]
+            } else {
+                [0.49, 0.83, 0.99, alpha_col]
+            };
+
+            let start_x = m.x - content_w * 0.5 + digit_step * 0.5;
+            for (i, &d) in digits[..len].iter().enumerate() {
+                let d_uv = &self.atlas.digit_uvs[d as usize];
+                self.sprite_batch.push(
+                    [start_x + (i as f32) * digit_step, label_y],
+                    [digit_w, digit_h],
+                    d_uv.min,
+                    d_uv.max,
+                    text_col,
+                    0.0,
+                );
+            }
+
+            let icon_uv = &self.atlas.mineral_icon_uv;
+            self.sprite_batch.push(
+                [m.x + content_w * 0.5 - icon_sz * 0.5, label_y],
+                [icon_sz, icon_sz],
+                icon_uv.min,
+                icon_uv.max,
+                [1.0, 1.0, 1.0, alpha_col],
+                0.0,
+            );
         }
 
         // 3.3. Vòng ma thuật (Magic Circles)

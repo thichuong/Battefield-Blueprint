@@ -1822,6 +1822,9 @@ function __wbg_get_imports() {
         __wbg_set_textAlign_75f93b22c0415d5d: function(arg0, arg1, arg2) {
             arg0.textAlign = getStringFromWasm0(arg1, arg2);
         },
+        __wbg_set_textBaseline_edb08ba62ac0d3ac: function(arg0, arg1, arg2) {
+            arg0.textBaseline = getStringFromWasm0(arg1, arg2);
+        },
         __wbg_set_texture_a2c2ca844a3a3014: function(arg0, arg1) {
             arg0.texture = arg1;
         },
@@ -1946,6 +1949,9 @@ function __wbg_get_imports() {
         __wbg_strokeRect_74c74060d04c703b: function(arg0, arg1, arg2, arg3, arg4) {
             arg0.strokeRect(arg1, arg2, arg3, arg4);
         },
+        __wbg_strokeText_a6f6e40f45e3f29b: function() { return handleError(function (arg0, arg1, arg2, arg3, arg4) {
+            arg0.strokeText(getStringFromWasm0(arg1, arg2), arg3, arg4);
+        }, arguments); },
         __wbg_stroke_cf809e69aae41b03: function(arg0) {
             arg0.stroke();
         },

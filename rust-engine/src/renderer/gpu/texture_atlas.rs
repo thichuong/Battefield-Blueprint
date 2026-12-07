@@ -27,6 +27,8 @@ pub struct TextureAtlas {
     pub sampler: wgpu::Sampler,
     pub white_pixel_uv: [f32; 2],
     pub mineral_uv: UvRect,
+    pub mineral_icon_uv: UvRect,
+    pub digit_uvs: [UvRect; 10],
     pub magic_circle_uv: UvRect,
     pub bullet_uv: UvRect,
     pub rocket_uv: UvRect,
@@ -193,6 +195,75 @@ impl TextureAtlas {
             );
             cur_x += 20.0;
         }
+
+        // 5.5. Bộ chữ số 0..9 và biểu tượng pha lê khoáng sản (hiển thị trữ lượng mỏ trong WebGPU)
+        let mut digit_uvs: [UvRect; 10] =
+            std::array::from_fn(|_| UvRect::new(0.0, 0.0, 0.0, 0.0, 1.0, 1.0));
+        ctx.save();
+        ctx.set_font("bold 20px monospace");
+        ctx.set_text_align("center");
+        ctx.set_text_baseline("middle");
+        ctx.set_line_join("round");
+        for (d, slot) in digit_uvs.iter_mut().enumerate() {
+            let ch = char::from_digit(d as u32, 10).unwrap_or('0');
+            let mut buf = [0u8; 4];
+            let s = ch.encode_utf8(&mut buf);
+            let gx = cur_x + 10.0;
+            let gy = cur_y + 14.5;
+            ctx.set_stroke_style_str("rgba(2, 6, 13, 0.92)");
+            ctx.set_line_width(3.5);
+            let _ = ctx.stroke_text(s, gx, gy);
+            ctx.set_fill_style_str("#ffffff");
+            let _ = ctx.fill_text(s, gx, gy);
+            *slot = UvRect::new(
+                cur_x as f32 + 1.0,
+                cur_y as f32 + 1.0,
+                18.0,
+                26.0,
+                ATLAS_WIDTH as f32,
+                ATLAS_HEIGHT as f32,
+            );
+            cur_x += 22.0;
+        }
+        ctx.restore();
+
+        // Biểu tượng pha lê (24x24) vẽ thủ tục sắc nét
+        let icx = cur_x + 12.0;
+        let icy = cur_y + 12.0;
+        ctx.save();
+        ctx.begin_path();
+        ctx.move_to(icx, icy - 8.5);
+        ctx.line_to(icx + 6.8, icy - 2.0);
+        ctx.line_to(icx, icy + 8.5);
+        ctx.line_to(icx - 6.8, icy - 2.0);
+        ctx.close_path();
+        ctx.set_fill_style_str("#38bdf8");
+        ctx.fill();
+        ctx.set_stroke_style_str("rgba(2, 6, 13, 0.9)");
+        ctx.set_line_width(2.2);
+        ctx.stroke();
+        ctx.set_stroke_style_str("#bae6fd");
+        ctx.set_line_width(1.1);
+        ctx.stroke();
+
+        ctx.begin_path();
+        ctx.move_to(icx, icy - 8.5);
+        ctx.line_to(icx + 3.2, icy - 2.0);
+        ctx.line_to(icx - 3.2, icy - 2.0);
+        ctx.close_path();
+        ctx.set_fill_style_str("rgba(224, 242, 254, 0.9)");
+        ctx.fill();
+        ctx.restore();
+        let mineral_icon_uv = UvRect::new(
+            cur_x as f32 + 1.0,
+            cur_y as f32 + 1.0,
+            22.0,
+            22.0,
+            ATLAS_WIDTH as f32,
+            ATLAS_HEIGHT as f32,
+        );
+        cur_x += 26.0;
+        let _ = cur_x;
 
         struct AtlasPacker<'a> {
             ctx: &'a CanvasRenderingContext2d,
@@ -374,6 +445,8 @@ impl TextureAtlas {
             sampler,
             white_pixel_uv,
             mineral_uv,
+            mineral_icon_uv,
+            digit_uvs,
             magic_circle_uv,
             bullet_uv,
             rocket_uv,

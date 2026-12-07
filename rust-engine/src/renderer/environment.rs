@@ -96,6 +96,9 @@ pub fn render_minerals(engine: &GameEngine) {
         if !engine.camera.is_point_visible(m.x, m.y, 60.0) {
             continue;
         }
+        if !engine.fog.is_explored(m.x, m.y) {
+            continue;
+        }
 
         if let Some(ref cache) = engine.gpu_cache {
             let _ = ctx.draw_image_with_html_canvas_element(
@@ -121,13 +124,20 @@ pub fn render_minerals(engine: &GameEngine) {
         }
 
         // Nhãn trữ lượng
+        let amount_int = m.amount.max(0.0).round() as u32;
+        let label = format!("{}💎", amount_int);
+        let bg_w = (label.chars().count() as f64) * 6.5 + 8.0;
+        ctx.set_fill_style_str("rgba(3, 13, 26, 0.78)");
+        ctx.fill_rect(m.x as f64 - bg_w * 0.5, (m.y + 18.0) as f64, bg_w, 13.5);
         ctx.set_font("bold 10px monospace");
-        ctx.set_fill_style_str("#7dd3fc");
-        let _ = ctx.fill_text(
-            &format!("{:.0}💎", m.amount),
-            (m.x - 16.0) as f64,
-            (m.y + 30.0) as f64,
-        );
+        ctx.set_text_align("center");
+        ctx.set_fill_style_str(if amount_int < 500 {
+            "#fbbf24"
+        } else {
+            "#7dd3fc"
+        });
+        let _ = ctx.fill_text(&label, m.x as f64, (m.y + 28.0) as f64);
+        ctx.set_text_align("left");
     }
 }
 
