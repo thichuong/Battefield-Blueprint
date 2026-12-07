@@ -240,6 +240,184 @@ pub fn calculate_building_construction_step(
     (build_progress + build_speed * dt).min(1.0)
 }
 
+/// Tìm mục tiêu thù địch gần nhất nằm thực sự trong tầm bắn `range` (tính tới mép mục tiêu, không cấp phát heap).
+fn find_nearest_hostile_in_weapon_range<F>(
+    spatial_grid: &crate::spatial_grid::SpatialGrid,
+    origin_x: f32,
+    origin_y: f32,
+    range: f32,
+    my_faction: u8,
+    get_hostile_target_info: F,
+) -> Option<(u32, bool, (f32, f32, f32))>
+where
+    F: Fn(u32, bool) -> Option<(f32, f32, f32)>,
+{
+    if range <= 0.0 {
+        return None;
+    }
+    let origin = glam::Vec2::new(origin_x, origin_y);
+    let mut best_threat: Option<(u32, bool, (f32, f32, f32), f32)> = None;
+    let mut best_other: Option<(u32, bool, (f32, f32, f32), f32)> = None;
+
+    spatial_grid.for_each_hostile_in_radius(origin, range, my_faction, |entity, _| {
+        if let Some((tx, ty, target_radius)) =
+            get_hostile_target_info(entity.id, entity.is_building)
+        {
+            let dist = ((tx - origin_x).powi(2) + (ty - origin_y).powi(2)).sqrt();
+            let effective_dist = (dist - target_radius).max(0.0);
+            if effective_dist <= range {
+                let slot = if entity.is_threat {
+                    &mut best_threat
+                } else {
+                    &mut best_other
+                };
+                if slot
+                    .as_ref()
+                    .map(|(_, _, _, best_d)| effective_dist < *best_d)
+                    .unwrap_or(true)
+                {
+                    *slot = Some((entity.id, entity.is_building, (tx, ty, target_radius), effective_dist));
+                }
+            }
+        }
+    });
+
+    best_threat
+        .or(best_other)
+        .map(|(id, is_b, info, _)| (id, is_b, info))
+}
+
+/// Khai hỏa vũ khí của công trình di động (`Warship` / `LaserArtillery`) khi mục tiêu nằm trong tầm bắn.
+#[allow(clippy::too_many_arguments)]
+fn fire_movable_building_weapon(
+    b: &mut Building,
+    b_type: BuildingType,
+    b_cfg: Option<&BuildingStatsConfig>,
+    b_team_tech: &TechTreeState,
+    target_id: u32,
+    target_is_building: bool,
+    tx: f32,
+    ty: f32,
+    target_radius: f32,
+    range: f32,
+    base_damage: f32,
+    prev_cooldown: f32,
+    dt: f32,
+    laser_attacking_this_tick: &mut bool,
+    new_turret_projectiles: &mut Vec<Projectile>,
+) {
+    let dx = tx - b.x;
+    let dy = ty - b.y;
+    let dist = (dx * dx + dy * dy).sqrt();
+    b.facing_right = dx >= 0.0;
+
+    let hit_dist = dist.min(range + target_radius);
+    let hit_x = if dist > 0.0 {
+        b.x + (dx / dist) * hit_dist
+    } else {
+        tx
+    };
+    let hit_y = if dist > 0.0 {
+        b.y + (dy / dist) * hit_dist
+    } else {
+        ty
+    };
+
+    if b_type == BuildingType::LaserArtillery {
+        if b.last_attack_pos.is_some() {
+            b.last_attack_pos = Some((hit_x, hit_y));
+            *laser_attacking_this_tick = true;
+        }
+    } else {
+        b.last_attack_pos = Some((hit_x, hit_y));
+    }
+
+    if b.current_cooldown <= 0.0 && range > 0.0 && base_damage > 0.0 {
+        let base_cd = b_cfg.map(|c| c.turret_cooldown).unwrap_or(1.0).max(0.1);
+        let base_dmg_type = b_cfg.map(|c| c.turret_damage_type).unwrap_or(b.damage_type);
+        let base_speed = b_cfg
+            .map(|c| c.turret_projectile_speed)
+            .unwrap_or(900.0)
+            .max(100.0);
+        let has_overload = b_team_tech.overload_strike;
+        b.current_cooldown = if has_overload { base_cd * 0.6 } else { base_cd };
+
+        if b_type == BuildingType::LaserArtillery {
+            // Xe pháo laser: tia laser tích stack giống LaserMarksman, tự reset nếu không bắn quá 0.2s
+            let dmg = crate::simulation::combat::fire_ramping_laser(
+                &mut b.laser_target_id,
+                &mut b.laser_stacks,
+                &mut b.laser_idle_timer,
+                &mut b.last_attack_pos,
+                (target_id, target_is_building),
+                (hit_x, hit_y),
+                prev_cooldown,
+                dt,
+            );
+            *laser_attacking_this_tick = true;
+            new_turret_projectiles.push(Projectile {
+                id: 0,
+                team: b.team,
+                x: hit_x,
+                y: hit_y,
+                prev_x: hit_x,
+                prev_y: hit_y,
+                target_x: hit_x,
+                target_y: hit_y,
+                speed: 2400.0,
+                damage: dmg,
+                damage_type: DamageType::Energy,
+                aoe_radius: 0.0,
+                is_laser: false,
+                lifetime: 0.0,
+                is_melee: true,
+                building_damage_mult: 1.0,
+                visual: ProjectileVisual::Laser,
+                angle: 0.0,
+                shooter_id: None,
+                is_returning: false,
+            });
+        } else {
+            // Chiến hạm: bắn tên lửa rocket AoE
+            let spawn_x = b.x;
+            let spawn_y = b.y - 10.0;
+            let angle = (hit_y - spawn_y).atan2(hit_x - spawn_x);
+            let mut aoe_r = b_cfg.map(|c| c.turret_aoe_radius).unwrap_or(50.0).max(40.0);
+            let mut dmg = if b_team_tech.dark_matter_rockets {
+                base_damage * 1.25
+            } else {
+                base_damage
+            };
+            if b_team_tech.warship_heavy_ordnance {
+                dmg *= 1.40;
+                aoe_r += 15.0;
+            }
+            new_turret_projectiles.push(Projectile {
+                id: 0,
+                team: b.team,
+                x: spawn_x,
+                y: spawn_y,
+                prev_x: spawn_x,
+                prev_y: spawn_y,
+                target_x: hit_x,
+                target_y: hit_y,
+                speed: base_speed,
+                damage: dmg,
+                damage_type: base_dmg_type,
+                aoe_radius: aoe_r,
+                is_laser: false,
+                lifetime: 1.5,
+                is_melee: false,
+                building_damage_mult: 1.0,
+                visual: ProjectileVisual::Rocket,
+                angle,
+                shooter_id: None,
+                is_returning: false,
+            });
+        }
+    }
+}
+
 pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
     let factions = engine.team_factions();
     engine
@@ -285,16 +463,6 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
     let mut warship_spawned_for_player = false;
     let mut super_titan_texts = std::mem::take(&mut engine.scratchpad.new_floating_texts);
     super_titan_texts.clear();
-
-    let mut cc_targets = std::mem::take(&mut engine.scratchpad.cc_targets);
-    cc_targets.clear();
-    cc_targets.extend(
-        engine
-            .buildings
-            .iter()
-            .filter(|b| b.building_type == BuildingType::CommandCenter)
-            .map(|b| (b.team, b.x, b.y)),
-    );
 
     let super_titan_chance = engine.config.specialization.super_titan_spawn_chance;
     let num_buildings = engine.buildings.len();
@@ -378,9 +546,9 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
         let mut next_cooldown = b_cooldown_orig;
         let mut next_last_atk = b_last_atk_orig;
 
-        // Xử lý khóa mục tiêu LaserArtillery (giống hệt LaserMarksman)
+        // Xử lý khóa mục tiêu LaserArtillery (giữ nguyên Idle / AttackMove, không tự đổi sang AttackTarget)
         if b_type == BuildingType::LaserArtillery {
-            crate::simulation::combat::sync_laser_target_lock(
+            crate::simulation::combat::sync_laser_target_lock_with_mode(
                 &mut next_order,
                 &mut next_laser_target,
                 &mut next_laser_stacks,
@@ -390,46 +558,45 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                 b_x,
                 b_y,
                 range,
+                false,
                 get_hostile_target_info,
             );
         }
 
-        // Chuẩn bị dữ liệu mục tiêu cho công trình di động hoặc tháp pháo tĩnh
+        // Chuẩn bị dữ liệu mục tiêu cho công trình di động hoặc tháp pháo tĩnh:
+        // Warship & LaserArtillery chỉ tự động bắn mục tiêu trong tầm bắn khi Idle / AttackMove, không tự đuổi mục tiêu ngoài tầm.
         let movable_target_info = if b_speed > 0.0 {
             match next_order {
                 UnitOrder::AttackTarget {
                     target_id,
                     is_building,
-                } => get_hostile_target_info(target_id, is_building).map(|t| (target_id, is_building, t)),
-                UnitOrder::Idle => {
-                    let scan_r = (range * 1.6).max(320.0);
-                    engine
-                        .spatial_grid
-                        .find_nearest_hostile(glam::Vec2::new(b_x, b_y), scan_r, my_faction)
-                        .and_then(|(tid, is_b, _)| {
-                            get_hostile_target_info(tid, is_b).map(|t| {
-                                next_order = UnitOrder::AttackTarget {
-                                    target_id: tid,
-                                    is_building: is_b,
-                                };
-                                (tid, is_b, t)
+                } => get_hostile_target_info(target_id, is_building)
+                    .map(|t| (target_id, is_building, t)),
+                UnitOrder::Idle | UnitOrder::AttackMove { .. } => {
+                    let locked_in_range = if b_type == BuildingType::LaserArtillery {
+                        next_laser_target.and_then(|(lid, lis_b)| {
+                            get_hostile_target_info(lid, lis_b).and_then(|(tx, ty, tr)| {
+                                let dist = ((tx - b_x).powi(2) + (ty - b_y).powi(2)).sqrt();
+                                if (dist - tr).max(0.0) <= range {
+                                    Some((lid, lis_b, (tx, ty, tr)))
+                                } else {
+                                    None
+                                }
                             })
                         })
-                }
-                UnitOrder::AttackMove { .. } => {
-                    let scan_r = (range * 1.8).max(360.0);
-                    engine
-                        .spatial_grid
-                        .find_nearest_hostile(glam::Vec2::new(b_x, b_y), scan_r, my_faction)
-                        .and_then(|(tid, is_b, _)| {
-                            get_hostile_target_info(tid, is_b).map(|t| {
-                                next_order = UnitOrder::AttackTarget {
-                                    target_id: tid,
-                                    is_building: is_b,
-                                };
-                                (tid, is_b, t)
-                            })
-                        })
+                    } else {
+                        None
+                    };
+                    locked_in_range.or_else(|| {
+                        find_nearest_hostile_in_weapon_range(
+                            &engine.spatial_grid,
+                            b_x,
+                            b_y,
+                            range,
+                            my_faction,
+                            get_hostile_target_info,
+                        )
+                    })
                 }
                 _ => None,
             }
@@ -642,12 +809,9 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                     cur_speed *= 1.15;
                 }
 
-                if !matches!(b.order, UnitOrder::AttackTarget { .. }) {
-                    b.last_attack_pos = None;
-                }
-
                 match b.order {
                     UnitOrder::MoveTo { x, y } => {
+                        b.last_attack_pos = None;
                         let dx = x - b.x;
                         let dy = y - b.y;
                         let dist = (dx * dx + dy * dy).sqrt();
@@ -659,6 +823,29 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                             any_building_moved = true;
                         } else {
                             b.order = UnitOrder::Idle;
+                        }
+                    }
+                    UnitOrder::Idle => {
+                        if let Some((tid, tis_b, (tx, ty, target_radius))) = movable_target_info {
+                            fire_movable_building_weapon(
+                                b,
+                                b_type,
+                                b_cfg,
+                                b_team_tech,
+                                tid,
+                                tis_b,
+                                tx,
+                                ty,
+                                target_radius,
+                                range,
+                                base_damage,
+                                prev_cooldown,
+                                dt,
+                                &mut laser_attacking_this_tick,
+                                &mut new_turret_projectiles,
+                            );
+                        } else {
+                            b.last_attack_pos = None;
                         }
                     }
                     UnitOrder::AttackMove { x, y } => {
@@ -673,6 +860,28 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                             any_building_moved = true;
                         } else {
                             b.order = UnitOrder::Idle;
+                        }
+
+                        if let Some((tid, tis_b, (tx, ty, target_radius))) = movable_target_info {
+                            fire_movable_building_weapon(
+                                b,
+                                b_type,
+                                b_cfg,
+                                b_team_tech,
+                                tid,
+                                tis_b,
+                                tx,
+                                ty,
+                                target_radius,
+                                range,
+                                base_damage,
+                                prev_cooldown,
+                                dt,
+                                &mut laser_attacking_this_tick,
+                                &mut new_turret_projectiles,
+                            );
+                        } else {
+                            b.last_attack_pos = None;
                         }
                     }
                     UnitOrder::AttackTarget { .. } => {
@@ -690,123 +899,35 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
                                     b.y = (b.y + (dy / dist) * step).clamp(half_h, MAP_HEIGHT - half_h);
                                     any_building_moved = true;
                                 }
-                                if b_type == BuildingType::LaserArtillery {
-                                    b.last_attack_pos = None;
-                                }
+                                b.last_attack_pos = None;
                             } else {
-                                let hit_dist = dist.min(range + target_radius);
-                                let hit_x = if dist > 0.0 { b.x + (dx / dist) * hit_dist } else { tx };
-                                let hit_y = if dist > 0.0 { b.y + (dy / dist) * hit_dist } else { ty };
-
-                                if b_type == BuildingType::LaserArtillery {
-                                    if b.last_attack_pos.is_some() {
-                                        b.last_attack_pos = Some((hit_x, hit_y));
-                                        laser_attacking_this_tick = true;
-                                    }
-                                } else {
-                                    b.last_attack_pos = Some((hit_x, hit_y));
-                                }
-
-                                if b.current_cooldown <= 0.0 && range > 0.0 && base_damage > 0.0 {
-                                    let base_cd = b_cfg.map(|c| c.turret_cooldown).unwrap_or(1.0).max(0.1);
-                                    let base_dmg_type = b_cfg.map(|c| c.turret_damage_type).unwrap_or(b.damage_type);
-                                    let base_speed = b_cfg.map(|c| c.turret_projectile_speed).unwrap_or(900.0).max(100.0);
-                                    let has_overload = b_team_tech.overload_strike;
-                                    b.current_cooldown = if has_overload { base_cd * 0.6 } else { base_cd };
-
-                                    if b_type == BuildingType::LaserArtillery {
-                                        // Xe pháo laser: tia laser tích stack giống LaserMarksman, tự reset nếu không bắn quá 0.2s
-                                        let dmg = crate::simulation::combat::fire_ramping_laser(
-                                            &mut b.laser_target_id,
-                                            &mut b.laser_stacks,
-                                            &mut b.laser_idle_timer,
-                                            &mut b.last_attack_pos,
-                                            (tid, tis_b),
-                                            (hit_x, hit_y),
-                                            prev_cooldown,
-                                            dt,
-                                        );
-                                        laser_attacking_this_tick = true;
-                                        new_turret_projectiles.push(Projectile {
-                                            id: 0,
-                                            team: b.team,
-                                            x: hit_x,
-                                            y: hit_y,
-                                            prev_x: hit_x,
-                                            prev_y: hit_y,
-                                            target_x: hit_x,
-                                            target_y: hit_y,
-                                            speed: 2400.0,
-                                            damage: dmg,
-                                            damage_type: DamageType::Energy,
-                                            aoe_radius: 0.0,
-                                            is_laser: false,
-                                            lifetime: 0.0,
-                                            is_melee: true,
-                                            building_damage_mult: 1.0,
-                                            visual: ProjectileVisual::Laser,
-                                            angle: 0.0,
-                                            shooter_id: None,
-                                            is_returning: false,
-                                        });
-                                    } else {
-                                        // Chiến hạm: bắn tên lửa rocket AoE
-                                        let spawn_x = b.x;
-                                        let spawn_y = b.y - 10.0;
-                                        let angle = (hit_y - spawn_y).atan2(hit_x - spawn_x);
-                                        let mut aoe_r = b_cfg.map(|c| c.turret_aoe_radius).unwrap_or(50.0).max(40.0);
-                                        let mut dmg = if b_team_tech.dark_matter_rockets {
-                                            base_damage * 1.25
-                                        } else {
-                                            base_damage
-                                        };
-                                        if b_team_tech.warship_heavy_ordnance {
-                                            dmg *= 1.40;
-                                            aoe_r += 15.0;
-                                        }
-                                        new_turret_projectiles.push(Projectile {
-                                            id: 0,
-                                            team: b.team,
-                                            x: spawn_x,
-                                            y: spawn_y,
-                                            prev_x: spawn_x,
-                                            prev_y: spawn_y,
-                                            target_x: hit_x,
-                                            target_y: hit_y,
-                                            speed: base_speed,
-                                            damage: dmg,
-                                            damage_type: base_dmg_type,
-                                            aoe_radius: aoe_r,
-                                            is_laser: false,
-                                            lifetime: 1.5,
-                                            is_melee: false,
-                                            building_damage_mult: 1.0,
-                                            visual: ProjectileVisual::Rocket,
-                                            angle,
-                                            shooter_id: None,
-                                            is_returning: false,
-                                        });
-                                    }
-                                }
+                                fire_movable_building_weapon(
+                                    b,
+                                    b_type,
+                                    b_cfg,
+                                    b_team_tech,
+                                    tid,
+                                    tis_b,
+                                    tx,
+                                    ty,
+                                    target_radius,
+                                    range,
+                                    base_damage,
+                                    prev_cooldown,
+                                    dt,
+                                    &mut laser_attacking_this_tick,
+                                    &mut new_turret_projectiles,
+                                );
                             }
                         } else {
-                            // Mục tiêu đã bị hạ gục -> tiếp tục AttackMove tới căn cứ địch gần nhất
-                            let nearest_enemy_cc = cc_targets
-                                .iter()
-                                .filter(|(t, _, _)| factions[t.index() % 8] != my_faction)
-                                .min_by(|a, b_c| {
-                                    let da = (a.1 - b.x).powi(2) + (a.2 - b.y).powi(2);
-                                    let db = (b_c.1 - b.x).powi(2) + (b_c.2 - b.y).powi(2);
-                                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-                                });
-                            if let Some((_, ex, ey)) = nearest_enemy_cc {
-                                b.order = UnitOrder::AttackMove { x: *ex, y: *ey };
-                            } else {
-                                b.order = UnitOrder::Idle;
-                            }
+                            // Mục tiêu đã bị hạ gục -> dừng về Idle (không tự lao sang căn cứ địch)
+                            b.order = UnitOrder::Idle;
+                            b.last_attack_pos = None;
                         }
                     }
-                    _ => {}
+                    _ => {
+                        b.last_attack_pos = None;
+                    }
                 }
                 if b_type == BuildingType::Warship {
                     let (rx, ry) = match b.order {
@@ -931,8 +1052,6 @@ pub fn update_buildings(engine: &mut GameEngine, dt: f32) {
         engine.floating_texts.push(ft);
     }
     engine.scratchpad.new_floating_texts = super_titan_texts;
-    cc_targets.clear();
-    engine.scratchpad.cc_targets = cc_targets;
 
     for (team, u_type, sx, sy, rx, ry) in new_spawned_units.drain(..) {
         let u_id = engine.alloc_id();

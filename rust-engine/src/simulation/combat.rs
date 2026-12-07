@@ -20,6 +20,38 @@ pub(crate) fn sync_laser_target_lock<F>(
 ) where
     F: Fn(u32, bool) -> Option<(f32, f32, f32)>,
 {
+    sync_laser_target_lock_with_mode(
+        order,
+        laser_target,
+        laser_stacks,
+        laser_idle_timer,
+        cooldown,
+        last_attack_pos,
+        origin_x,
+        origin_y,
+        range,
+        true,
+        get_target_info,
+    );
+}
+
+/// Đồng bộ khóa mục tiêu (Target Lock) với tùy chọn có ghi đè `order` sang `AttackTarget` hay giữ nguyên `Idle`/`AttackMove`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sync_laser_target_lock_with_mode<F>(
+    order: &mut UnitOrder,
+    laser_target: &mut Option<(u32, bool)>,
+    laser_stacks: &mut u32,
+    laser_idle_timer: &mut f32,
+    cooldown: &mut f32,
+    last_attack_pos: &mut Option<(f32, f32)>,
+    origin_x: f32,
+    origin_y: f32,
+    range: f32,
+    allow_order_override: bool,
+    get_target_info: F,
+) where
+    F: Fn(u32, bool) -> Option<(f32, f32, f32)>,
+{
     let mut lock_valid = false;
     if let Some((lid, lis_b)) = *laser_target {
         if let Some((tx, ty, tr)) = get_target_info(lid, lis_b) {
@@ -49,6 +81,9 @@ pub(crate) fn sync_laser_target_lock<F>(
                 *laser_idle_timer = 0.0;
                 *last_attack_pos = None;
                 *cooldown = (*cooldown).max(1.0);
+            }
+            UnitOrder::Idle | UnitOrder::AttackMove { .. } if !allow_order_override => {
+                // Giữ nguyên Idle / AttackMove cho công trình di động không tự đuổi mục tiêu
             }
             _ => {
                 // Mục tiêu còn sống và trong tầm bắn: giữ nguyên khóa mục tiêu
@@ -210,7 +245,7 @@ fn evolve_mage_unit(
         } else if target_type == UnitType::Sage {
             (
                 340.0,
-                112.0,
+                56.0,
                 240.0,
                 2.8,
                 140.0,
@@ -225,7 +260,7 @@ fn evolve_mage_unit(
         } else {
             (
                 240.0,
-                105.0,
+                52.5,
                 210.0,
                 3.0,
                 125.0,
@@ -373,7 +408,7 @@ pub fn handle_magic_kill_triggers(engine: &mut GameEngine, killer_id: u32) {
                         cfg.resistances,
                     )
                 } else {
-                    (210.0, 135.0, 150.0, 44.0, 0.1, 12.0, Resistances::default())
+                    (210.0, 67.5, 150.0, 44.0, 0.1, 12.0, Resistances::default())
                 };
             let u = &mut engine.units[u_idx];
             u.unit_type = next_swordmaster;

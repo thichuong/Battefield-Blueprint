@@ -3306,3 +3306,240 @@ fn test_selection_panel_left_and_right_click_filtering() {
     assert_eq!(engine.selected_movable_building_ids, vec![1]);
     assert_eq!(engine.selected_building_id, Some(1));
 }
+
+#[test]
+fn test_unit_speeds_halved_except_acid_baneling() {
+    let cfg = GameConfig::default();
+    let expected = [
+        (UnitType::Engineer, 60.0),
+        (UnitType::ShockTrooper, 70.0),
+        (UnitType::Rifleman, 55.0),
+        (UnitType::Vanguard, 45.0),
+        (UnitType::LaserMarksman, 47.5),
+        (UnitType::DarkRocketeer, 47.5),
+        (UnitType::TaoistSwordmaster, 65.0),
+        (UnitType::SwordmasterNascentSoul, 67.5),
+        (UnitType::SwordmasterSpiritSevering, 71.0),
+        (UnitType::SwordmasterTribulation, 75.0),
+        (UnitType::VoidWarlock, 50.0),
+        (UnitType::BehemothTitan, 30.0),
+        (UnitType::AcidBaneling, 160.0),
+        (UnitType::ForbiddenWarlock, 52.5),
+        (UnitType::Sage, 56.0),
+        (UnitType::SuperTitan, 32.5),
+        (UnitType::BroodQueen, 42.5),
+    ];
+
+    for (u_type, speed) in expected {
+        let unit = cfg.create_unit(1, Team::Player, u_type, 100.0, 100.0);
+        assert!(
+            (unit.speed - speed).abs() < 1e-4,
+            "Expected speed {} for {:?}, got {}",
+            speed,
+            u_type,
+            unit.speed
+        );
+    }
+
+    let warship = cfg.create_building(1, Team::Player, BuildingType::Warship, 100.0, 100.0, true);
+    let laser_tank =
+        cfg.create_building(2, Team::Player, BuildingType::LaserArtillery, 100.0, 100.0, true);
+    assert_eq!(warship.speed, 60.0);
+    assert_eq!(laser_tank.speed, 80.0);
+}
+
+#[test]
+fn test_warship_and_laser_artillery_idle_do_not_chase_out_of_range() {
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    engine.projectiles.clear();
+
+    let warship = engine
+        .config
+        .create_building(1, Team::Player, BuildingType::Warship, 500.0, 500.0, true);
+    let tank = engine.config.create_building(
+        2,
+        Team::Player,
+        BuildingType::LaserArtillery,
+        500.0,
+        900.0,
+        true,
+    );
+    engine.buildings.push(warship);
+    engine.buildings.push(tank);
+
+    // Địch ở khoảng cách 350px (trước đây nằm trong scan_r 416-448px nhưng ngoài tầm bắn 260/280px)
+    let mut e1 = engine
+        .config
+        .create_unit(10, Team::Enemy, UnitType::Vanguard, 850.0, 500.0);
+    e1.hp = 1000.0;
+    e1.max_hp = 1000.0;
+    let mut e2 = engine
+        .config
+        .create_unit(11, Team::Enemy, UnitType::Vanguard, 850.0, 900.0);
+    e2.hp = 1000.0;
+    e2.max_hp = 1000.0;
+    engine.units.push(e1);
+    engine.units.push(e2);
+
+    for _ in 0..10 {
+        update_buildings(&mut engine, 0.1);
+    }
+
+    assert_eq!(engine.buildings[0].x, 500.0);
+    assert_eq!(engine.buildings[0].y, 500.0);
+    assert_eq!(engine.buildings[0].order, UnitOrder::Idle);
+    assert_eq!(engine.buildings[1].x, 500.0);
+    assert_eq!(engine.buildings[1].y, 900.0);
+    assert_eq!(engine.buildings[1].order, UnitOrder::Idle);
+    assert!(
+        engine.projectiles.is_empty(),
+        "Không được tự bắn khi địch ở ngoài tầm bắn"
+    );
+
+    // Đưa địch vào trong tầm bắn -> đứng yên bắn tại chỗ mà vẫn giữ Idle
+    engine.units[0].x = 700.0;
+    engine.units[1].x = 700.0;
+    engine.spatial_grid.invalidate();
+    for _ in 0..5 {
+        update_buildings(&mut engine, 0.25);
+    }
+
+    assert_eq!(engine.buildings[0].x, 500.0);
+    assert_eq!(engine.buildings[0].order, UnitOrder::Idle);
+    assert_eq!(engine.buildings[1].x, 500.0);
+    assert_eq!(engine.buildings[1].order, UnitOrder::Idle);
+    assert!(!engine.projectiles.is_empty(), "Phải tự bắn khi địch trong tầm");
+    assert!(
+        engine.buildings[1].laser_stacks >= 2,
+        "LaserArtillery Idle phải tích stack khi bắn địch trong tầm"
+    );
+}
+
+#[test]
+fn test_warship_and_laser_artillery_attack_move_fires_without_chasing() {
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    engine.projectiles.clear();
+
+    let mut warship = engine
+        .config
+        .create_building(1, Team::Player, BuildingType::Warship, 500.0, 500.0, true);
+    warship.order = UnitOrder::AttackMove {
+        x: 1500.0,
+        y: 500.0,
+    };
+    let mut tank = engine.config.create_building(
+        2,
+        Team::Player,
+        BuildingType::LaserArtillery,
+        500.0,
+        1200.0,
+        true,
+    );
+    tank.order = UnitOrder::AttackMove {
+        x: 1500.0,
+        y: 1200.0,
+    };
+    engine.buildings.push(warship);
+    engine.buildings.push(tank);
+
+    // Địch lệch trục Y ở ngoài tầm bắn (350px) -> không được bẻ lái đuổi theo
+    let off_axis_enemy = engine
+        .config
+        .create_unit(10, Team::Enemy, UnitType::Rifleman, 500.0, 150.0);
+    let in_range_enemy = engine
+        .config
+        .create_unit(11, Team::Enemy, UnitType::BehemothTitan, 650.0, 1200.0);
+    engine.units.push(off_axis_enemy);
+    engine.units.push(in_range_enemy);
+
+    for _ in 0..4 {
+        update_buildings(&mut engine, 0.25);
+    }
+
+    assert!(engine.buildings[0].x > 540.0);
+    assert_eq!(engine.buildings[0].y, 500.0);
+    assert_eq!(
+        engine.buildings[0].order,
+        UnitOrder::AttackMove {
+            x: 1500.0,
+            y: 500.0
+        }
+    );
+    assert!(engine.buildings[1].x > 560.0);
+    assert_eq!(engine.buildings[1].y, 1200.0);
+    assert_eq!(
+        engine.buildings[1].order,
+        UnitOrder::AttackMove {
+            x: 1500.0,
+            y: 1200.0
+        }
+    );
+    assert!(
+        engine.buildings[1].laser_stacks >= 1,
+        "LaserArtillery AttackMove vẫn phải bắn địch trong tầm trên đường đi"
+    );
+}
+
+#[test]
+fn test_warship_and_laser_artillery_manual_attack_target_returns_idle_on_kill() {
+    let mut engine = GameEngine::new_headless();
+    engine.units.clear();
+    engine.buildings.clear();
+    engine.projectiles.clear();
+
+    // Có CommandCenter địch ở xa để chắc chắn không tự AttackMove sang đó khi hạ mục tiêu
+    let enemy_cc = engine.config.create_building(
+        99,
+        Team::Enemy,
+        BuildingType::CommandCenter,
+        4200.0,
+        4200.0,
+        true,
+    );
+    let mut warship = engine
+        .config
+        .create_building(1, Team::Player, BuildingType::Warship, 500.0, 500.0, true);
+    warship.order = UnitOrder::AttackTarget {
+        target_id: 10,
+        is_building: false,
+    };
+    let mut tank = engine.config.create_building(
+        2,
+        Team::Player,
+        BuildingType::LaserArtillery,
+        500.0,
+        900.0,
+        true,
+    );
+    tank.order = UnitOrder::AttackTarget {
+        target_id: 11,
+        is_building: false,
+    };
+    engine.buildings.push(enemy_cc);
+    engine.buildings.push(warship);
+    engine.buildings.push(tank);
+
+    // Địch ở ngoài tầm (400px) -> lệnh AttackTarget thủ công vẫn tiến vào tầm bắn
+    let e1 = engine
+        .config
+        .create_unit(10, Team::Enemy, UnitType::Rifleman, 900.0, 500.0);
+    let e2 = engine
+        .config
+        .create_unit(11, Team::Enemy, UnitType::Rifleman, 900.0, 900.0);
+    engine.units.push(e1);
+    engine.units.push(e2);
+
+    update_buildings(&mut engine, 0.5);
+    assert!(engine.buildings[1].x > 500.0);
+    assert!(engine.buildings[2].x > 500.0);
+
+    // Mục tiêu bị tiêu diệt -> quay về Idle (không tự AttackMove tới enemy_cc)
+    engine.units.clear();
+    update_buildings(&mut engine, 0.1);
+    assert_eq!(engine.buildings[1].order, UnitOrder::Idle);
+    assert_eq!(engine.buildings[2].order, UnitOrder::Idle);
+}
